@@ -60,4 +60,18 @@ public class VariantAcceptResource {
     public String simpleqs2() {
         return "Hello";
     }
+
+    @GET
+    @Path("qsparams")
+    @Produces("text/plain;qs=0.5;foo=bar")
+    public String qsWithParameters() {
+        return "Hello";
+    }
+
+    @GET
+    @Path("uppercaseqsparams")
+    @Produces("text/plain;QS=0.5;foo=bar")
+    public String uppercaseQsWithParameters() {
+        return "Hello";
+    }
 }
