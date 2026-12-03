@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
+import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLContext;
 
 import jakarta.ws.rs.client.ClientBuilder;
@@ -91,6 +92,23 @@ public interface ClientBuilderConfiguration {
     SSLContext sslContext();
 
     /**
+     * Returns the {@link HostnameVerifier} the engine uses to verify the host name of the server.
+     * <p>
+     * The verifier is the one set with {@link ClientBuilder#hostnameVerifier(HostnameVerifier)}. If none was set and
+     * the host name verification policy is {@code ANY}, the verifier accepts every host name. If the trust manager is
+     * disabled, the verifier accepts every host name, even if a verifier was set.
+     * </p>
+     *
+     * @return the host name verifier, or an empty {@link Optional} if the engine should apply the standard
+     *         {@code HTTPS} host name verification
+     *
+     * @since 8.0
+     */
+    default Optional<HostnameVerifier> hostnameVerifier() {
+        return Optional.empty();
+    }
+
+    /**
      * Returns the read timeout converted in the time unit provided.
      *
      * @param unit the time unit used to convert the read timeout
@@ -137,4 +155,75 @@ public interface ClientBuilderConfiguration {
      * @return the configuration
      */
     Configuration configuration();
+
+    /**
+     * Returns the maximum number of open connections across all routes.
+     * <p>
+     * A route is the destination of a connection: the scheme, host and port of the target, and the proxy if one is
+     * used. An engine may separate routes further, for example by {@link SSLContext}.
+     * </p>
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The value is set with
+     * {@link org.jboss.resteasy.client.jaxrs.ResteasyClientBuilder#connectionPoolSize(int)}.
+     * </p>
+     *
+     * @return the maximum number of open connections, {@code 50} if not overridden, or {@code 0} or less if
+     *         connections are not pooled
+     *
+     * @since 8.0
+     */
+    default int maxConnections() {
+        return 50;
+    }
+
+    /**
+     * Returns the maximum number of open connections for one route.
+     * <p>
+     * A route is the destination of a connection: the scheme, host and port of the target, and the proxy if one is
+     * used. An engine may separate routes further, for example by {@link SSLContext}.
+     * </p>
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The value is set with
+     * {@link org.jboss.resteasy.client.jaxrs.ResteasyClientBuilder#maxPooledPerRoute(int)}.
+     * </p>
+     *
+     * @return the maximum number of open connections for one route, or {@code 0} to use the
+     *         {@linkplain #maxConnections() maximum number of open connections}
+     *
+     * @since 8.0
+     */
+    default int maxConnectionsPerRoute() {
+        return 0;
+    }
+
+    /**
+     * Returns how long a request waits for a connection when the connection limit is reached.
+     * <p>
+     * Whether an engine applies this setting depends on the engine.
+     * </p>
+     *
+     * @param unit the unit of the returned time
+     *
+     * @return the time to wait in the given unit, or {@code 0} or less to wait without a limit
+     *
+     * @since 8.0
+     */
+    default long connectionCheckoutTimeout(final TimeUnit unit) {
+        return -1L;
+    }
+
+    /**
+     * Returns the size of the buffer used to read a response entity.
+     * <p>
+     * Whether an engine applies this setting depends on the engine.
+     * </p>
+     *
+     * @return the buffer size in bytes, {@code 0} if the response is not buffered, or a negative value if the buffer
+     *         grows as needed
+     *
+     * @since 8.0
+     */
+    default int responseBufferSize() {
+        return 0;
+    }
 }

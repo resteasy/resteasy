@@ -23,16 +23,18 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
+import org.wildfly.arquillian.junit.annotations.RequiresModule;
 
 /**
  * @author <a href="mailto:jperkins@redhat.com">James R. Perkins</a>
  */
 @ApplicationScoped
+@RequiresModule(value = "org.jboss.resteasy.resteasy-client", minVersion = "8.0.0.Alpha2")
 public class DefaultClientHttpEngineTest extends ClientHttpEngineTest {
 
     protected DefaultClientHttpEngineTest() {
-        // The current default is the Apache HTTP Client
-        super("Apache");
+        // The current default is the JDK HTTP Client
+        super("Java-http-client");
     }
 
     @Deployment

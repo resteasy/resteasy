@@ -2,10 +2,13 @@ package org.jboss.resteasy.test.client;
 
 import java.io.ByteArrayInputStream;
 import java.util.Locale;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.ClientBuilder;
+import jakarta.ws.rs.client.ClientRequestFilter;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -61,6 +64,20 @@ public class RequestFilterTest {
         String str = response.readEntity(String.class);
         Assertions.assertEquals("42", str,
                 "String returned from ClientRequest filter doesn't contain the expected value");
+    }
+
+    /**
+     * Tests that an async request aborted with a 204 and no media type is not sent. The extracted value is
+     * {@code null}, and the relative {@code dummyUrl} would fail the request if the engine sent it.
+     */
+    @Test
+    public void abortWithNoContentAsync() throws Exception {
+        final Future<String> future = client.target(dummyUrl)
+                .register((ClientRequestFilter) ctx -> ctx.abortWith(Response.noContent().build()))
+                .request()
+                .async()
+                .get(String.class);
+        Assertions.assertNull(future.get(5, TimeUnit.SECONDS));
     }
 
     /**

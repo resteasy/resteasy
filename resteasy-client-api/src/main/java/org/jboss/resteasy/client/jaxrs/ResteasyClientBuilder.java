@@ -22,6 +22,13 @@ import org.jboss.resteasy.spi.ResteasyProviderFactory;
  * @version $Revision: 1 $
  */
 public abstract class ResteasyClientBuilder extends ClientBuilder {
+    /**
+     * The policy used to verify the hostname of the server's certificate.
+     *
+     * @deprecated use {@link #hostnameVerifier(HostnameVerifier)} instead. Without a {@link HostnameVerifier}, the HTTP
+     *             client engine verifies the hostname.
+     */
+    @Deprecated(forRemoval = true, since = "8.0")
     public enum HostnameVerificationPolicy {
         /**
          * Hostname verification is not done on the server's certificate
@@ -64,6 +71,11 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
 
     /**
      * If there is a connection pool, set the time to live in the pool.
+     * <p>
+     * A {@code ClientHttpEngineFactory} receives this setting as
+     * {@link org.jboss.resteasy.client.jaxrs.api.ClientBuilderConfiguration#connectionIdleTime(TimeUnit)}, and each
+     * engine decides whether to apply it. The default engine ignores it.
+     * </p>
      *
      * @param ttl  time to live
      * @param unit the time unit of the ttl argument
@@ -75,6 +87,9 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
 
     /**
      * If connection pooling enabled, how many connections to pool per url?
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The default engine ignores it.
+     * </p>
      *
      * @param maxPooledPerRoute max pool size per url
      * @return an updated client builder instance
@@ -85,6 +100,9 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
 
     /**
      * If connection pooling is enabled, how long will we wait to get a connection?
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The default engine ignores it.
+     * </p>
      *
      * @param timeout the timeout
      * @param unit    the units the timeout is in
@@ -96,6 +114,9 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
 
     /**
      * Number of connections allowed to pool.
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The default engine ignores it.
+     * </p>
      *
      * @param connectionPoolSize connection pool size
      * @return an updated client builder instance
@@ -105,14 +126,25 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
     public abstract int getConnectionPoolSize();
 
     /**
-     * Response stream is wrapped in a BufferedInputStream. Default is 8192. Value of 0 will not wrap it.
+     * Response stream is wrapped in a BufferedInputStream. Default is 0, which does not wrap it.
      * Value of -1 will use a SelfExpandingBufferedInputStream.
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The default engine ignores it.
+     * </p>
      *
      * @param size response buffer size
      * @return an updated client builder instance
      */
     public abstract ResteasyClientBuilder responseBufferSize(int size);
 
+    /**
+     * Returns the response buffer size set with {@link #responseBufferSize(int)}.
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The default engine ignores it.
+     * </p>
+     *
+     * @return the response buffer size
+     */
     public abstract int getResponseBufferSize();
 
     /**
@@ -145,9 +177,21 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
      *
      * @param policy SSL policy
      * @return an updated client builder instance
+     * @deprecated use {@link #hostnameVerifier(HostnameVerifier)} instead. For
+     *             {@link HostnameVerificationPolicy#ANY}, set a {@link HostnameVerifier} which accepts
+     *             every hostname. For the other policies, set nothing, as the HTTP client engine verifies the
+     *             hostname by default.
      */
+    @Deprecated(forRemoval = true, since = "8.0")
     public abstract ResteasyClientBuilder hostnameVerification(HostnameVerificationPolicy policy);
 
+    /**
+     * Returns the policy used to verify hostnames.
+     *
+     * @return the hostname verification policy
+     * @deprecated use {@link #getHostnameVerifier()} instead
+     */
+    @Deprecated(forRemoval = true, since = "8.0")
     public abstract HostnameVerificationPolicy getHostnameVerification();
 
     /**
@@ -231,7 +275,12 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
     public abstract long getConnectionTimeout(TimeUnit unit);
 
     /**
-     * boolean, notify apache to disable its automatic retries.
+     * Disables the automatic retries of the Apache HTTP Client engines.
+     * <p>
+     * Whether an engine applies this setting depends on the engine. The default engine ignores it.
+     * </p>
+     *
+     * @return an updated client builder instance
      */
     public abstract ResteasyClientBuilder disableAutomaticRetries();
 

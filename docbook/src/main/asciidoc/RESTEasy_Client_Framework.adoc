@@ -58,8 +58,7 @@ request.setChunked(b);
 Note that `org.jboss.resteasy.client.jaxrs.internal.ClientInvocationBuilder`, unlike `jakarta.ws.rs.client.Invocation.Builder`, is a RESTEasy class. 
 
 NOTE: The ability to send in chunked mode depends on the underlying transport layer; in particular, it depends on which implementation of `org.jboss.resteasy.client.jaxrs.ClientHttpEngine` is being used.
-Currently, only the default implementation, `ApacheHttpClient43Engine`, supports chunked mode.
-See Section <<_transport_layer,Apache HTTP Client 4.x and other backends>> for more information. 
+Both the Java HTTP Client engine and Apache HTTP Client engines support chunked mode. See Section <<_transport_layer,HTTP Client Engines>> for more information.
 
 [NOTE]
 ====
@@ -423,19 +422,338 @@ It is generally possible to share an interface between the client and server.
 In this scenario, just have the {spec-name} services implement an annotated interface and then reuse that same interface to create client proxies to invoke on the client-side.
 
 [[_transport_layer]]
-=== Apache HTTP Client 4.x and other backends
+=== HTTP Client Engines
+
+The client sends each request through a `ClientHttpEngine`. By default, RESTEasy uses the Java HTTP Client,
+`java.net.http.HttpClient`. You can use another engine when you need settings the Java HTTP Client does not offer,
+see <<_using_another_engine>>.
 
 [WARNING]
 ====
-The Apache HTTP Client support is deprecated in RESTEasy. The exposed API's will eventually be removed. However, it's
-still the default client implementation as we prepare for a replacement backing HTTP client.
+The Apache HTTP Client 4 engines are deprecated and will be removed. RESTEasy does not use them unless you configure
+them.
 ====
 
-Network communication between the client and server is handled by default in RESTEasy.
-The interface between the RESTEasy Client Framework and the network is defined by RESTEasy's `ClientHttpEngine` interface.
-RESTEasy ships with multiple implementations of this interface. 
+[[_java_http_client_engine]]
+=== Java HTTP Client Engine
 
-The default implementation is `ApacheHttpClient43Engine`, which uses version 4.3 of the `HttpClient` from the Apache `HttpComponents` project. 
+The default engine needs no dependency besides `resteasy-client` and no configuration.
+
+==== Features
+
+* HTTP/1.1, and HTTP/2 over TLS, negotiated with ALPN. Unless you set `dev.resteasy.client.engine.http.version`,
+requests to `http` URIs use HTTP/1.1, so the client does not try a cleartext HTTP/2 upgrade. A chunked request, set
+with `setChunked(true)`, has no `Content-Length` header. Over HTTP/1.1 the engine sends it with
+`Transfer-Encoding: chunked`. Over HTTP/2 the engine streams the entity without a
+`Transfer-Encoding` header, because HTTP/2 does not allow one.
+* Synchronous and asynchronous requests. If you cancel the `Future` of an asynchronous request, the engine cancels the
+HTTP exchange. The `HttpClient` runs its I/O on its own threads, so no thread of the client executor waits while a
+request is on the network. A synchronous request sent from a thread of a bounded executor, such as a
+`ManagedExecutorService`, does not wait for a free thread of that executor.
++
+An asynchronous request uses the client executor, set with `ClientBuilder.executorService(...)`, twice. A task runs the
+request filters before the request is sent. When the response arrives, a second task runs the response filters, the
+`MessageBodyReader` and the `InvocationCallback`. Do not block a thread of the client executor while you wait for the
+result of an asynchronous request. For example, with a single-thread executor, a task calls `Future.get()` on a request
+that is on the network and takes the only thread. Then the response arrives, its task waits for that thread, and the
+request never completes.
+* Connection pooling and keep-alive. Each `Client` has its own connection pool. The engine does not limit the number of
+open connections. Over HTTP/1.1, each request in flight uses its own connection, so 100 asynchronous requests to one
+host open up to 100 connections. To limit them, limit the requests your application sends at the same time, or use
+another engine, see <<_using_another_engine>>.
+* A `HostnameVerifier` set with `ClientBuilder.hostnameVerifier(...)`. Without one, the engine uses the Java HTTP Client's
+HTTPS hostname verification.
+* An `SSLContext` for each target from a `ClientConfigProvider`, see <<_java_http_client_per_uri_ssl>>.
+* Cookies, if you call `ResteasyClientBuilder.enableCookieManagement()`. The engine sends each cookie in the
+`name=value` form of RFC 6265, without `$Version`, `$Path` or `$Domain` attributes. This includes a cookie the server
+set with a `Version` attribute, or with a `Max-Age` attribute and no `Expires` attribute.
+* An HTTP proxy, set with `ResteasyClientBuilder.defaultProxy(...)` or the `org.jboss.resteasy.jaxrs.client.proxy.host`
+and `org.jboss.resteasy.jaxrs.client.proxy.port` properties. If you set no port, the engine uses port 80.
+* Redirects, if you call `ResteasyClientBuilder.setFollowRedirects(true)` or set the
+`dev.resteasy.client.follow.redirects` property to `true`. The engine does not follow a redirect from `https` to
+`http`.
+
+The engine writes a request entity to memory before it sends the request. If the entity is larger than the
+`dev.resteasy.entity.memory.threshold` option (5 MB by default), the engine writes it to a temporary file instead, and
+deletes the file when the request completes. Because the entity is kept, the engine can send the entity again on a
+`307` or `308` redirect, and it sends a `Content-Length` header unless the request is chunked.
+
+The engine rejects an entity on a `GET`, `HEAD` or `CONNECT` request with a `ProcessingException`, before it sends the
+request.
+
+==== Engine options
+
+[cols="2,3,2", options="header"]
+|===
+| Option
+| Description
+| Default
+
+| `dev.resteasy.client.engine.http.version`
+| The HTTP version of each request. As a client property, the value is a `java.net.http.HttpClient.Version`, for example
+`HttpClient.Version.HTTP_1_1`, or the name of the constant. As a configuration value, use the name of the constant, for
+example `HTTP_1_1`. The engine ignores case in the name. If the engine cannot find the version, it logs a warning when
+the client is built and uses the default.
+| HTTP/1.1 for `http` URIs; HTTP/2, negotiated with ALPN, for `https` URIs
+|===
+
+[[_java_http_client_per_uri_ssl]]
+==== Per-URI SSL contexts
+
+If you do not configure an `SSLContext`, a key store or a trust store on the builder, or disable the trust manager, and
+a `ClientConfigProvider` is available, the engine asks the provider for the `SSLContext` of each `https` target. In WildFly, Elytron provides a
+`ClientConfigProvider`. Requests to `http` URIs do not use the provider.
+
+The engine asks the provider for the `SSLContext` before it sends each `https` request, on the thread that sends the
+request. For a synchronous request, this is the calling thread. For an asynchronous request, it is a thread of the
+client executor. The URI the provider receives has the scheme, host and port of the request URI, and no path. A
+provider rule that matches the path, such as an Elytron `match-path` rule, therefore has no effect.
+
+The engine uses one Java HTTP Client for each `SSLContext` the provider returns, so a connection opened with one
+`SSLContext` is never used for a request with another. Each of these clients has its own cookie store, so the engine
+does not send a cookie received for a request with one `SSLContext` with a request that uses another. In WildFly,
+Elytron returns the `SSLContext` of the active `AuthenticationContext`. If two identities use different `SSLContext`
+instances, for example with different client certificates, a cookie such as a session cookie received for one identity
+is not sent for the other.
+
+When the engine uses the provider, `Client.getSslContext()` returns `null`, because no single `SSLContext` applies to
+the client.
+
+If you enable redirects, the Java HTTP Client follows each redirect with the client of the original request. A redirect
+to another host, for example from `a.example.com` to `b.example.com`, therefore uses the `SSLContext` of the original
+host. The engine checks the certificate of the other host with the trust store of that `SSLContext`, and sends its
+client certificate if the other host asks for one. If your provider returns different `SSLContext` instances for
+different hosts, do not enable redirects. Instead, read the `Location` header of the `3xx` response and send a new
+request to that URI.
+
+Return the same `SSLContext` instance for the same configuration. The engine keeps the client for each `SSLContext`
+instance until you close the `Client`. If the provider creates a new `SSLContext` on each call, each request creates a
+new Java HTTP Client with its own connections.
+
+[source,java]
+----
+public class MyClientConfigProvider implements ClientConfigProvider {
+    private final SSLContext exampleApiContext = createExampleApiSSLContext();
+
+    @Override
+    public SSLContext getSSLContext(URI uri) {
+        // Return the same instance for the same target, so TLS sessions can be resumed
+        if ("api.example.com".equals(uri.getHost())) {
+            return exampleApiContext;
+        }
+        return null;
+    }
+}
+----
+
+If the provider returns `null`, the request uses the default `SSLContext` of the JVM. Register the provider in
+`META-INF/services/org.jboss.resteasy.client.jaxrs.spi.ClientConfigProvider`.
+
+RESTEasy also asks a provider for the credentials of each request that has no `Authorization` header, and it looks that
+provider up separately:
+
+[cols="2,3,3", options="header"]
+|===
+| Use
+| Provider
+| URI the provider receives
+
+| Credentials (`getUsername`, `getPassword`, `getBearerToken`)
+| The first provider `ServiceLoader` finds
+| The full request URI
+
+| `SSLContext`
+| The provider with the lowest `@Priority` value
+| The scheme, host and port of the request URI
+|===
+
+If more than one provider is registered, the credentials and the `SSLContext` of a request can come from different
+providers. Register one provider.
+
+[[_java_http_client_differences]]
+==== Differences from the Apache HTTP Client engine
+
+If you move from the Apache HTTP Client 4 engine, check these differences.
+
+[cols="2,3,4", options="header"]
+|===
+| Behavior
+| Apache HTTP Client 4 engine
+| Java HTTP Client engine
+
+| Response header names
+| In the case the server sends
+| In lowercase. Header lookups, for example `Response.getHeaderString(...)`, ignore case, so only code that compares
+the names in `getHeaders().keySet()` sees the difference.
+
+| Reason phrase
+| As the server sends it
+| The reason phrase of the matching `Response.Status`. A status code with no `Response.Status` has no reason phrase.
+
+| Read timeout (`ClientBuilder.readTimeout(...)`)
+| The longest time between two reads
+| The Java HTTP Client's request timeout (`HttpRequest.Builder.timeout(...)`), not a timeout between two reads. See
+the documentation of your Java runtime for what it covers. When the timeout expires, the engine throws a
+`ProcessingException` whose cause is a `TimeoutException`.
+
+| HTTP/2
+| Not supported
+| Over TLS, negotiated with ALPN
+
+| Redirects
+| Followed for `GET` and `HEAD` requests
+| A `301` or `302` changes `POST` to `GET`. A `303` changes the method to `GET`. A `307` or `308` keeps the method and
+sends the entity again. On a redirect to another origin, the engine does not send the `Authorization`, `Cookie`,
+`Origin`, `Referer` and `Host` headers. On Java 21 updates before 21.0.8, the engine sends these headers to the other
+origin, so use 21.0.8 or later if you follow redirects. With the default `jdk.httpclient.redirects.retrylimit` of 5,
+the engine follows at most 4 redirects and returns the next `3xx` response. A redirect without a `Location` header
+fails with a `ProcessingException`.
+
+| Redirect to another host with an `SSLContext` from a `ClientConfigProvider`
+| Uses the `SSLContext` the provider returns for the other host, because the engine asks the provider for each
+connection
+| Uses the `SSLContext` of the original host. See <<_java_http_client_per_uri_ssl>>.
+
+| Proxy
+| `http` or `https` proxy scheme
+| `http` proxy only. The engine ignores the `https` proxy scheme. Requests to `https` URIs pass through the proxy with
+`CONNECT`.
+
+| SNI
+| Sent for host names that contain a dot. `ResteasyClientBuilder.sniHostNames(...)` sets the names.
+| Sent for every host name, including single-label names such as `localhost`. The engine uses the names from
+`sniHostNames(...)` only for IP address hosts.
+
+| `HostnameVerificationPolicy`
+| `WILDCARD` accepts partial wildcards such as `*host`
+| `WILDCARD` and `STRICT` both use the Java HTTP Client's HTTPS hostname verification, which rejects partial wildcards. The policy is
+deprecated; use `ClientBuilder.hostnameVerifier(...)` instead.
+
+| Cookies with an `SSLContext` from a `ClientConfigProvider`
+| One cookie store for the client
+| One cookie store for each `SSLContext`. See <<_java_http_client_per_uri_ssl>>.
+
+| The `Connection`, `Content-Length`, `Expect`, `Host` and `Upgrade` request headers
+| Passed to Apache HTTP Client
+| Not sent, except `Expect: 100-continue`, which the engine passes to the Java HTTP Client. The JVM-wide
+`jdk.httpclient.allowRestrictedHeaders` system property allows them, see <<_java_http_client_jvm_settings>>.
+|===
+
+The engine ignores these `ResteasyClientBuilder` settings, because the Java HTTP Client has no setting for one client
+that matches them. Another engine may apply them, see <<_using_another_engine>>. The closest replacement in this engine
+is a JVM-wide system property, see <<_java_http_client_jvm_settings>>.
+
+[cols="2,5", options="header"]
+|===
+| `ResteasyClientBuilder` setting
+| Replacement
+
+| `connectionPoolSize(...)`, `maxPooledPerRoute(...)`
+| `jdk.httpclient.connectionPoolSize`. It limits the idle HTTP/1.1 connections of each client. It does not limit the
+connections in use, or the connections to one host.
+
+| `connectionTTL(...)`
+| `jdk.httpclient.keepalive.timeout`. It closes a connection that has been idle for this time. It does not limit how
+long a connection stays in use.
+
+| `connectionCheckoutTimeout(...)`
+| None. For HTTP/1.1, the client opens a new connection when no idle connection is available, so a request does not
+wait for one.
+
+| `disableAutomaticRetries()`
+| `jdk.httpclient.disableRetryConnect`. It turns off the retry of a request whose connection failed. The client still
+retries a `GET` or `HEAD` request whose pooled connection was already closed.
+
+| `responseBufferSize(...)`
+| None. The engine reads the response body as a stream. Call `Response.bufferEntity()` to buffer an entity.
+|===
+
+The Java HTTP Client retries a request only when the server has not processed it: a `GET` or `HEAD` request whose pooled
+connection was already closed, or a request whose connection failed.
+
+[[_java_http_client_jvm_settings]]
+==== JVM-wide settings
+
+The Java HTTP Client reads its limits, its retry behavior and its logging from system properties. It reads each property once, when the JVM first uses the
+client, and the value applies to every `HttpClient` in the JVM. You cannot set a different value for one `Client`, and
+a value you set after the first request has no effect.
+
+In WildFly, every deployment shares these values. Set them in the server configuration, for example in
+`standalone.conf`, not in a deployment. If one deployment needs different limits, configure another engine for its
+clients, see <<_using_another_engine>>.
+
+[cols="2,3", options="header"]
+|===
+| System property
+| What it sets
+
+| `jdk.httpclient.connectionPoolSize`
+| The number of idle HTTP/1.1 connections each client keeps. `0`, the default, means no limit.
+
+| `jdk.httpclient.keepalive.timeout`, `jdk.httpclient.keepalive.timeout.h2`
+| How long, in seconds, an idle HTTP/1.1 or HTTP/2 connection stays open. The default is 30.
+
+| `jdk.httpclient.maxstreams`
+| The number of concurrent streams on an HTTP/2 connection
+
+| `jdk.httpclient.connectionWindowSize`, `jdk.httpclient.windowsize`
+| The HTTP/2 flow-control window of a connection and of a stream
+
+| `jdk.httpclient.bufsize`
+| The size of the buffers the client reads into
+
+| `jdk.http.maxHeaderSize`
+| The size of the response headers
+
+| `jdk.httpclient.redirects.retrylimit`
+| One more than the number of redirects the client follows. The default is 5.
+
+| `jdk.httpclient.disableRetryConnect`
+| If `true`, the client does not retry a request whose connection failed. The default is `false`.
+
+| `jdk.httpclient.enableAllMethodRetry`
+| If `true`, the client also retries requests with a method that is not idempotent, such as `POST`. The default is
+`false`.
+
+| `jdk.httpclient.HttpClient.log`
+| What the client logs, as a comma-separated list, for example `requests,headers`. The client logs to the
+`jdk.httpclient.HttpClient` logger. Use it instead of the `org.apache.http.wire` logger of the Apache HTTP Client
+engine.
+
+| `jdk.httpclient.allowRestrictedHeaders`
+| The restricted request headers the client allows you to set
+|===
+
+The `java.net.http` module documentation of your Java runtime lists all properties and their defaults.
+
+[[_using_another_engine]]
+==== Using another engine
+
+You can replace the default engine in two ways:
+
+* Add an engine that registers a `ClientHttpEngineFactory` with `ServiceLoader`, such as the Vert.x engine, see
+<<_vertx_client>>. RESTEasy uses the registered factory with the lowest `@Priority` value, and uses the Java HTTP Client
+engine only if no factory is registered.
+* Set an engine on the builder with `ResteasyClientBuilder.httpEngine(...)`.
+
+To keep the deprecated Apache HTTP Client 4 engine until it is removed, build it from the builder, so it uses the
+builder's settings:
+
+[source,java]
+----
+ResteasyClientBuilder builder = (ResteasyClientBuilder) ClientBuilder.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS);
+ClientHttpEngine engine = new ClientHttpEngineBuilder43().resteasyClientBuilder(builder).build();
+Client client = builder.httpEngine(engine).build();
+----
+
+=== Apache HTTP Client Engine (Deprecated)
+
+The interface between the RESTEasy Client Framework and the network is defined by RESTEasy's `ClientHttpEngine` interface.
+RESTEasy ships with multiple implementations of this interface.
+
+`ApacheHttpClient43Engine` uses version 4.3 of the `HttpClient` from the Apache `HttpComponents` project.
+It is deprecated and will be removed. RESTEasy uses it only if you configure it, see <<_using_another_engine>>.
 
 `ApacheHttpAsyncClient4Engine`, instead, is built on top of _HttpAsyncClient_ (still from the Apache _HttpComponents_ project) with internally dispatches requests using a non-blocking IO model. 
 
@@ -445,28 +763,39 @@ The default implementation is `ApacheHttpClient43Engine`, which uses version 4.3
 
 `ReactorNettyClientHttpEngine` is built on top of __Reactor Netty__, which provides a non-blocking HTTP client based on Netty framework. 
 
-[cols="1,1", frame="topbot", options="header"]
+[cols="1,1,1", frame="topbot", options="header"]
 |===
 | RESTEasy ClientHttpEngine implementations
-|
+| Description
+| Status
 
-| ApacheHttpClient43Engine (deprecated)
+| JavaClientHttpEngine
+| Uses the Java HTTP Client, `java.net.http.HttpClient`
+| Current
+
+| ApacheHttpClient43Engine
 | Uses HttpComponents HttpClient 4.3+
+| Deprecated
 
-| ApacheHttpAsyncClient4Engine (deprecated)
+| ApacheHttpAsyncClient4Engine
 | Uses HttpComponents HttpAsyncClient
+| Deprecated
 
 | JettyClientEngine
 | Uses Eclipse Jetty
+| Current
 
 | ReactorNettyClientHttpEngine
 | Uses Reactor Netty
+| Current
 
 | VertxClientHttpEngine
 | Uses Eclipse Vert.x
+| Current
 
 | URLConnectionEngine
 | Uses java.net.HttpURLConnection
+| Current
 |===
 
 The RESTEasy Client Framework can also be customized.
@@ -550,24 +879,23 @@ ApacheHttpClient43Engine engine = new ApacheHttpClient43Engine(httpClient,
 
 ==== HTTP redirect
 
-The `ClientHttpEngine` implementations based on Apache `HttpClient` support HTTP redirection.
-The feature is disabled by default and has to be enabled by users explicitly.
-Either by setting up the following property: 
-
-* `dev.resteasy.client.follow.redirects`
+A client does not follow redirects unless you enable them for that client. Set the
+`dev.resteasy.client.follow.redirects` client property to `true`:
 
 [source,java]
 ----
 Client client = ClientBuilder.newBuilder().property("dev.resteasy.client.follow.redirects", "true").build();
 ----
-or by explicitly calling the API method as following:
+
+Or call `ResteasyClientBuilder.setFollowRedirects(true)`:
 
 [source,java]
 ----
-ApacheHttpClient43Engine engine = new ApacheHttpClient43Engine();
-engine.setFollowRedirects(true);
-Client client = ((ResteasyClientBuilder)ClientBuilder.newBuilder()).httpEngine(engine).build();
+Client client = ((ResteasyClientBuilder) ClientBuilder.newBuilder()).setFollowRedirects(true).build();
 ----
+
+For the rules the Java HTTP Client engine follows, including which headers it sends to another origin, see
+<<_java_http_client_differences>>.
 
 [[_https]]
 ==== Configuring SSL
@@ -723,8 +1051,9 @@ With that the user is always responsible for calling `close()` as no `finalize()
 [[_apache_asynch]]
 ==== Asynchronous HTTP Request Processing
 
-RESTEasy's default async engine implementation class is `ApacheHttpAsyncClient4Engine`.
-It can be set as the active engine by calling method `useAsyncHttpEngine` in `ResteasyClientBuilder`.
+The default Java HTTP Client engine handles asynchronous requests itself, see <<_java_http_client_engine>>.
+`ApacheHttpAsyncClient4Engine` is the deprecated asynchronous Apache engine.
+`ResteasyClientBuilder.useAsyncHttpEngine()` selects the asynchronous engine of the engine factory in use.
 
 [source,java]
 ----

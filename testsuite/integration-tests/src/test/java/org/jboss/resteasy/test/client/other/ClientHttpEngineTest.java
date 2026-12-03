@@ -49,7 +49,6 @@ import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.wildfly.arquillian.junit.annotations.RequiresModule;
 
 /**
  * A test to ensure including a {@link org.jboss.resteasy.client.jaxrs.engine.ClientHttpEngineFactory} implementation
@@ -58,7 +57,6 @@ import org.wildfly.arquillian.junit.annotations.RequiresModule;
  * @author <a href="mailto:jperkins@redhat.com">James R. Perkins</a>
  */
 @ExtendWith(ArquillianExtension.class)
-@RequiresModule(value = "org.jboss.resteasy.resteasy-client-api", minVersion = "7.0.0.Alpha4")
 abstract class ClientHttpEngineTest {
 
     private final String agentName;

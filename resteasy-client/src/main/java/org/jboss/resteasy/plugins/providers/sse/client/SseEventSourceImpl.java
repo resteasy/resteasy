@@ -274,6 +274,17 @@ public class SseEventSourceImpl implements SseEventSource {
         runCompleteConsumers();
     }
 
+    private static boolean isInterrupt(final Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof InterruptedException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
     private class EventHandler implements Runnable {
 
         private final CountDownLatch connectedLatch;
@@ -410,6 +421,10 @@ public class SseEventSourceImpl implements SseEventSource {
 
         private void onUnrecoverableError(Throwable throwable) {
             connectedLatch.countDown();
+            // close() interrupts a connection in progress, so the interrupt is not an error of the event source
+            if (state.get() == State.CLOSED && isInterrupt(throwable)) {
+                return;
+            }
             runOnErrorConsumers(throwable);
             internalClose();
         }
