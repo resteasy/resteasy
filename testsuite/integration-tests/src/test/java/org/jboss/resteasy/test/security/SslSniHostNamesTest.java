@@ -131,7 +131,6 @@ public class SslSniHostNamesTest extends SslTestBase {
     private static String SERVER_TRUSTED_KEYSTORE_PATH = RESOURCES + "/server.keystore";
 
     private static final String CLIENT_TRUSTSTORE_PATH = RESOURCES + "/client.truststore";
-    private static final String URL = generateHttpsURL();
 
     @Deployment(name = DEPLOYMENT_NAME)
     public static Archive<?> createDeployment() {
@@ -162,7 +161,7 @@ public class SslSniHostNamesTest extends SslTestBase {
                     resteasyClientBuilder.setIsTrustSelfSignedCertificates(false);
 
                     client = resteasyClientBuilder.trustStore(truststore).build();
-                    client.target(URL).request().get();
+                    client.target(generateHttpsURL("127.0.0.1")).request().get();
                 });
         Assertions.assertTrue(thrown instanceof ProcessingException);
     }
@@ -182,7 +181,7 @@ public class SslSniHostNamesTest extends SslTestBase {
         resteasyClientBuilder.sniHostNames(HOSTNAME);
 
         client = resteasyClientBuilder.trustStore(truststore).build();
-        Response response = client.target(URL).request().get();
+        Response response = client.target(generateHttpsURL("127.0.0.1")).request().get();
         Assertions.assertEquals("Hello World!", response.readEntity(String.class));
         Assertions.assertEquals(200, response.getStatus());
     }

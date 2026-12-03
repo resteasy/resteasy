@@ -776,6 +776,13 @@
                 <version>${version.org.wildfly.security}</version>
             </dependency>
 
+            <!-- Used for testing the ClientConfigProvider in WildFly -->
+            <dependency>
+                <groupId>org.wildfly.security</groupId>
+                <artifactId>wildfly-elytron-client</artifactId>
+                <version>${version.org.wildfly.security}</version>
+            </dependency>
+
             <dependency>
                 <groupId>com.github.java-json-tools</groupId>
                 <artifactId>btf</artifactId>
