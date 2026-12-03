@@ -1,6 +1,7 @@
 package org.jboss.resteasy.test.response;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -131,5 +132,35 @@ public class VariantAcceptTest {
         response = request.get();
         assertEquals(HttpResponseCodes.SC_OK, response.getStatus());
         assertEquals("application/xml;charset=UTF-8", response.getHeaderString("Content-Type"));
+    }
+
+    /**
+     * Verifies that the {@code qs} parameter is stripped from the response Content-Type when the {@code @Produces}
+     * media type has other parameters, and that the other parameters are kept.
+     */
+    @Test
+    public void qsStrippedOtherParametersKept() {
+        try (Response response = client.target(generateURL("/qsparams")).request().get()) {
+            assertEquals(HttpResponseCodes.SC_OK, response.getStatus());
+            final String contentType = response.getHeaderString("Content-Type");
+            final Map<String, String> params = response.getMediaType().getParameters();
+            assertFalse(params.containsKey("qs"), () -> "qs not stripped from " + contentType);
+            assertEquals("bar", params.get("foo"), () -> "foo not kept in " + contentType);
+        }
+    }
+
+    /**
+     * Verifies that an uppercase {@code QS} parameter is stripped from the response Content-Type when the
+     * {@code @Produces} media type has other parameters.
+     */
+    @Test
+    public void uppercaseQsStrippedOtherParametersKept() {
+        try (Response response = client.target(generateURL("/uppercaseqsparams")).request().get()) {
+            assertEquals(HttpResponseCodes.SC_OK, response.getStatus());
+            final String contentType = response.getHeaderString("Content-Type");
+            final Map<String, String> params = response.getMediaType().getParameters();
+            assertFalse(params.containsKey("qs"), () -> "QS not stripped from " + contentType);
+            assertEquals("bar", params.get("foo"), () -> "foo not kept in " + contentType);
+        }
     }
 }

@@ -12,6 +12,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.TreeMap;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
@@ -418,20 +419,17 @@ public class ServerResponseWriter {
         }
         int paramsSize = params.size();
         if (paramsSize > 0) {
-            boolean containsProduces = false;
-            boolean containsQ = false;
-            boolean containsQS = false;
             int foundParams = 0;
-            if (containsProduces = (resteasyServerHasProducesTrue
+            if ((resteasyServerHasProducesTrue
                     || params.containsKey(SegmentNode.RESTEASY_SERVER_HAS_PRODUCES))) {
                 foundParams++;
             }
             if (foundParams != paramsSize) {
-                if (containsQ = params.containsKey("q")) {
+                if (params.containsKey("q")) {
                     foundParams++;
                 }
                 if (foundParams != paramsSize) {
-                    if (containsQS = params.containsKey("qs")) {
+                    if (params.containsKey("qs")) {
                         foundParams++;
                     }
                 }
@@ -446,28 +444,12 @@ public class ServerResponseWriter {
                         chosen = new MediaType(chosen.getType(), chosen.getSubtype());
                     }
                 } else {
-                    Map<String, String> map = new HashMap<String, String>(chosen.getParameters());
-                    if (containsProduces) {
-                        map.remove(SegmentNode.RESTEASY_SERVER_HAS_PRODUCES);
-                        map.remove(SegmentNode.RESTEASY_SERVER_HAS_PRODUCES_LC);
-                    }
-                    if (containsQ) {
-                        map.remove("q");
-                    }
-                    if (containsQS) {
-                        map.remove("qs");
-                    }
-                    if (map.isEmpty()) {
-                        String key = chosen.getType() + "/" + chosen.getSubtype();
-                        MediaType cached = mediaTypeCache.get(key);
-                        if (cached != null) {
-                            chosen = cached;
-                        } else {
-                            chosen = new MediaType(chosen.getType(), chosen.getSubtype());
-                        }
-                    } else {
-                        chosen = new MediaType(chosen.getType(), chosen.getSubtype(), map);
-                    }
+                    final Map<String, String> map = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+                    map.putAll(chosen.getParameters());
+                    map.remove(SegmentNode.RESTEASY_SERVER_HAS_PRODUCES);
+                    map.remove("q");
+                    map.remove("qs");
+                    chosen = new MediaType(chosen.getType(), chosen.getSubtype(), map);
                 }
             }
         }
