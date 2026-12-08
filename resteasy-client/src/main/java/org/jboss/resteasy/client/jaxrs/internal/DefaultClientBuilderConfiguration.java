@@ -94,7 +94,7 @@ class DefaultClientBuilderConfiguration implements ClientBuilderConfiguration {
 
     @Override
     public long connectionIdleTime(final TimeUnit unit) {
-        return connectionTTL;
+        return unit.convert(connectionTTL, TimeUnit.MILLISECONDS);
     }
 
     @Override
@@ -134,12 +134,12 @@ class DefaultClientBuilderConfiguration implements ClientBuilderConfiguration {
 
     @Override
     public long readTimeout(final TimeUnit unit) {
-        return TimeUnit.MILLISECONDS.convert(readTimeout, unit);
+        return unit.convert(readTimeout, TimeUnit.MILLISECONDS);
     }
 
     @Override
     public long connectionTimeout(final TimeUnit unit) {
-        return TimeUnit.MILLISECONDS.convert(connectionTimeout, unit);
+        return unit.convert(connectionTimeout, TimeUnit.MILLISECONDS);
     }
 
     @Override
