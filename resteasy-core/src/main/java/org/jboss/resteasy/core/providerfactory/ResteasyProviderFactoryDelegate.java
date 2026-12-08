@@ -597,4 +597,14 @@ public class ResteasyProviderFactoryDelegate extends ResteasyProviderFactory {
     public ThreadContexts getThreadContexts() {
         return resteasyProviderFactoryDelegator.getThreadContexts();
     }
+
+    @Override
+    public void addCloseable(final AutoCloseable closeable) {
+        resteasyProviderFactoryDelegator.addCloseable(closeable);
+    }
+
+    @Override
+    public void close() {
+        resteasyProviderFactoryDelegator.close();
+    }
 }

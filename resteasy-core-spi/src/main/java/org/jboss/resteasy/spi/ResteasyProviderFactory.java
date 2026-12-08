@@ -39,7 +39,8 @@ import org.jboss.resteasy.spi.statistics.StatisticsController;
  */
 @SuppressWarnings({ "rawtypes" })
 public abstract class ResteasyProviderFactory extends RuntimeDelegate
-        implements Providers, HeaderValueProcessor, Configurable<ResteasyProviderFactory>, Configuration {
+        implements Providers, HeaderValueProcessor, Configurable<ResteasyProviderFactory>, Configuration,
+        AutoCloseable {
     private static volatile ResteasyProviderFactory instance;
 
     private static boolean registerBuiltinByDefault = true;
@@ -353,6 +354,32 @@ public abstract class ResteasyProviderFactory extends RuntimeDelegate
     public ThreadContexts getThreadContexts() {
         return new ThreadContexts();
     }
+
+    /**
+     * Adds an object to close when this factory is closed.
+     * <p>
+     * A factory created as a copy of another factory adds the object to the factory it was copied from. On the server,
+     * the deployment's factory receives the objects of its copies, and it is closed when the deployment stops.
+     * </p>
+     *
+     * @param closeable the object to close, not {@code null}
+     *
+     * @since 8.0
+     */
+    public abstract void addCloseable(AutoCloseable closeable);
+
+    /**
+     * Closes the objects added with {@link #addCloseable(AutoCloseable)}, in the reverse order they were added.
+     * <p>
+     * Each object is closed once. If an object throws an exception, the exception is logged, and the remaining objects
+     * are still closed. Closing a factory created as a copy of another factory does not close any object. The providers
+     * of the factory remain registered.
+     * </p>
+     *
+     * @since 8.0
+     */
+    @Override
+    public abstract void close();
 
     protected abstract boolean isOnServer();
 }

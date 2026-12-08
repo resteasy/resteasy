@@ -35,9 +35,10 @@ module org.jboss.resteasy.cdi {
 
     // Service providers
     // CDI extension discovery
+    provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
+            with org.jboss.resteasy.cdi.ResteasyBuildCompatibleExtension;
     provides jakarta.enterprise.inject.spi.Extension
-            with org.jboss.resteasy.cdi.ResteasyCdiExtension,
-                    org.jboss.resteasy.cdi.ResteasyParamCdiExtension;
+            with org.jboss.resteasy.cdi.ResteasyCdiExtension;
     provides jakarta.ws.rs.core.Feature
             with org.jboss.resteasy.cdi.CdiFeature;
     provides org.jboss.resteasy.spi.RequestListener with

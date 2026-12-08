@@ -143,8 +143,7 @@ public class BeanParamInjectionTest {
     }
 
     /**
-     * An aggregator without a bean defining annotation, with a parameter extraction annotation without
-     * {@code @Inject} as written for Jakarta REST 4.0.
+     * An aggregator without a bean defining annotation.
      */
     public static class PlainSearchParams {
 
@@ -155,6 +154,7 @@ public class BeanParamInjectionTest {
         @Inject
         Greeter greeter;
 
+        @Inject
         @QueryParam("legacy")
         String legacy;
 

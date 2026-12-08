@@ -12,6 +12,8 @@ import org.jboss.arquillian.junit5.container.annotation.ArquillianTest;
 import org.jboss.arquillian.test.api.ArquillianResource;
 import org.jboss.resteasy.test.cdi.modules.resource.CDIModulesLibraryProvider;
 import org.jboss.resteasy.test.cdi.modules.resource.CDIModulesLibraryProviderResource;
+import org.jboss.resteasy.test.cdi.modules.resource.CDIModulesParamResource;
+import org.jboss.resteasy.test.cdi.modules.resource.CDIModulesParamValue;
 import org.jboss.resteasy.test.cdi.modules.resource.CDIModulesSingletonsApplication;
 import org.jboss.resteasy.utils.TestApplication;
 import org.jboss.resteasy.utils.TestUtil;
@@ -48,9 +50,11 @@ public class EarLibProviderTest {
         final JavaArchive jar = ShrinkWrap.create(JavaArchive.class, "library.jar")
                 .addClasses(CDIModulesLibraryProvider.class);
         final WebArchive scannedWar = ShrinkWrap.create(WebArchive.class, SCANNED_WAR + ".war")
-                .addClasses(TestApplication.class, CDIModulesLibraryProviderResource.class);
+                .addClasses(TestApplication.class, CDIModulesLibraryProviderResource.class, CDIModulesParamResource.class,
+                        CDIModulesParamValue.class);
         final WebArchive singletonsWar = ShrinkWrap.create(WebArchive.class, SINGLETONS_WAR + ".war")
-                .addClasses(CDIModulesSingletonsApplication.class, CDIModulesLibraryProviderResource.class);
+                .addClasses(CDIModulesSingletonsApplication.class, CDIModulesLibraryProviderResource.class,
+                        CDIModulesParamResource.class, CDIModulesParamValue.class);
         return ShrinkWrap.create(EnterpriseArchive.class, EarLibProviderTest.class.getSimpleName() + ".ear")
                 .addAsLibrary(jar)
                 .addAsModule(scannedWar)
@@ -117,6 +121,16 @@ public class EarLibProviderTest {
         assertApplicationProperty(SINGLETONS_WAR, CDIModulesSingletonsApplication.PROPERTY_VALUE);
     }
 
+    /**
+     * Each WAR bundles its own {@link CDIModulesParamValue} class, and each WAR's injected {@code @QueryParam} field
+     * receives the value of the request.
+     */
+    @Test
+    public void paramTypeInEachWar() throws Exception {
+        assertParamValue(SCANNED_WAR, "scanned");
+        assertParamValue(SINGLETONS_WAR, "singletons");
+    }
+
     private void assertApplicationProperty(final String contextRoot, final String expected) throws Exception {
         try (
                 Client client = ClientBuilder.newClient();
@@ -124,6 +138,16 @@ public class EarLibProviderTest {
                         .get()) {
             Assertions.assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
             Assertions.assertEquals(expected, response.readEntity(String.class));
+        }
+    }
+
+    private void assertParamValue(final String contextRoot, final String value) throws Exception {
+        try (
+                Client client = ClientBuilder.newClient();
+                Response response = client.target(generateUri(contextRoot, "param")).queryParam("value", value).request()
+                        .get()) {
+            Assertions.assertEquals(Response.Status.OK, response.getStatusInfo().toEnum());
+            Assertions.assertEquals(value, response.readEntity(String.class));
         }
     }
 

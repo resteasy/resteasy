@@ -17,7 +17,7 @@ import jakarta.enterprise.inject.spi.Bean;
  * @param instance          the reference
  * @author <a href="mailto:jperkins@ibm.com">James R. Perkins</a>
  */
-record BeanReference(Bean<?> bean, CreationalContext<?> creationalContext, Object instance) {
+record BeanReference(Bean<?> bean, CreationalContext<?> creationalContext, Object instance) implements AutoCloseable {
 
     /**
      * Indicates whether the bean is {@link Dependent}, in which case the caller owns the lifecycle of the instance. For
@@ -33,7 +33,8 @@ record BeanReference(Bean<?> bean, CreationalContext<?> creationalContext, Objec
      * Destroys the instance if the bean is {@link Dependent}. For any other scope this does nothing, as the context of
      * the scope may still use the creational context.
      */
-    void release() {
+    @Override
+    public void close() {
         if (isDependent()) {
             creationalContext.release();
         }

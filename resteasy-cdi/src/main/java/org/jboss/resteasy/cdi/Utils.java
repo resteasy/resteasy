@@ -9,7 +9,6 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.List;
 
 import jakarta.enterprise.inject.spi.AnnotatedType;
@@ -39,7 +38,6 @@ import org.jboss.resteasy.spi.AsyncClientResponseProvider;
 import org.jboss.resteasy.spi.AsyncResponseProvider;
 import org.jboss.resteasy.spi.AsyncStreamProvider;
 import org.jboss.resteasy.spi.ContextInjector;
-import org.jboss.resteasy.spi.concurrent.ThreadContext;
 import org.jboss.resteasy.spi.metadata.ResourceClassProcessor;
 
 /**
@@ -80,16 +78,15 @@ public class Utils {
             MessageBodyWriter.class,
             ParamConverterProvider.class,
             ReaderInterceptor.class,
+            RuntimeDelegate.HeaderDelegate.class,
+            RxInvokerProvider.class,
             WriterInterceptor.class,
             // RESTEasy
             AsyncClientResponseProvider.class,
             AsyncResponseProvider.class,
             AsyncStreamProvider.class,
             ContextInjector.class,
-            RuntimeDelegate.HeaderDelegate.class,
-            ResourceClassProcessor.class,
-            RxInvokerProvider.class,
-            ThreadContext.class);
+            ResourceClassProcessor.class);
 
     /**
      * Finds out if a given class is decorated with JAX-RS annotations.
@@ -187,23 +184,16 @@ public class Utils {
     }
 
     /**
-     * Find out if a given annotated type is explicitly bound to a scope.
+     * Checks if the type name is the name of a provider contract itself. Subtypes are not checked.
      *
-     * @param annotatedType annotated type
-     * @param manager       bean manager
-     * @return true if and only if a given annotated type is annotated with a scope
-     *         annotation or with a stereotype which (transitively) declares a
-     *         scope
+     * @param typeName the fully qualified name of the type
+     *
+     * @return {@code true} if the name is the name of a provider contract
      */
-    public static boolean isScopeDefined(AnnotatedType<?> annotatedType, BeanManager manager) {
-        for (Annotation annotation : annotatedType.getAnnotations()) {
-            if (manager.isScope(annotation.annotationType())) {
+    static boolean isProviderContractName(final String typeName) {
+        for (Class<?> contract : PROVIDER_CONTRACTS) {
+            if (contract.getName().equals(typeName)) {
                 return true;
-            }
-            if (manager.isStereotype(annotation.annotationType())) {
-                if (isScopeDefined(annotation.annotationType(), manager)) {
-                    return true;
-                }
             }
         }
         return false;
@@ -236,23 +226,6 @@ public class Utils {
     }
 
     /**
-     * Check for select case of unproxyable bean type.
-     * (see CDI 2.0 spec, section 3.11)
-     *
-     * @param clazz the type to check
-     *
-     * @return {@code true} if this type cannot be a CDI proxy, otherwise {@code false}
-     */
-    static boolean isUnproxyableClass(final Class<?> clazz) {
-        // Unproxyable bean type: classes which are declared final,
-        // or expose final methods,
-        // or have no non-private no-args constructor
-        return Modifier.isFinal(clazz.getModifiers()) ||
-                hasNonPrivateNonStaticFinalMethod(clazz) ||
-                !hasValidConstructor(clazz);
-    }
-
-    /**
      * Checks if the member is annotated with {@link Inject @Inject}, in which case CDI injects it.
      *
      * @param member the member to check
@@ -261,27 +234,6 @@ public class Utils {
      */
     static boolean isInjectAnnotated(final Member member) {
         return ((AnnotatedElement) member).isAnnotationPresent(Inject.class);
-    }
-
-    // Adapted from weld-core-impl:3.0.5.Final's Reflections.getNonPrivateNonStaticFinalMethod()
-    private static boolean hasNonPrivateNonStaticFinalMethod(Class<?> type) {
-        for (Class<?> clazz = type; clazz != null && clazz != Object.class; clazz = clazz.getSuperclass()) {
-            for (Method method : clazz.getDeclaredMethods()) {
-                if (Modifier.isFinal(method.getModifiers()) && !Modifier.isPrivate(method.getModifiers())
-                        && !Modifier.isStatic(method.getModifiers())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasValidConstructor(final Class<?> clazz) {
-        try {
-            return !Modifier.isPrivate(clazz.getDeclaredConstructor().getModifiers());
-        } catch (NoSuchMethodException e) {
-            return false;
-        }
     }
 
     /**

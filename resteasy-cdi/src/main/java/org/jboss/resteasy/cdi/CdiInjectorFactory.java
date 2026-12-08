@@ -10,6 +10,7 @@ import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Type;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
@@ -43,26 +44,27 @@ public class CdiInjectorFactory implements InjectorFactory {
     public static final String BEAN_MANAGER_ATTRIBUTE_PREFIX = "org.jboss.weld.environment.servlet.";
     private final BeanManager manager;
     private final InjectorFactory delegate = new InjectorFactoryImpl();
-    private final ResteasyCdiExtension extension;
-    private final Map<Class<?>, Type> sessionBeanInterface;
+    private final ResteasyBeanContainer beanContainer;
+    private final SessionBeans sessionBeans;
+    private final Map<Type, BeanReference> instances = new ConcurrentHashMap<>();
 
     @SuppressWarnings("unused")
     public CdiInjectorFactory() {
         this.manager = lookupBeanManager();
-        this.extension = lookupResteasyCdiExtension();
-        sessionBeanInterface = extension.getSessionBeanInterface();
+        this.beanContainer = BeanManagerSupport.resolveRequiredSingleton(manager, ResteasyBeanContainer.class);
+        this.sessionBeans = BeanManagerSupport.resolveRequiredSingleton(manager, SessionBeans.class);
     }
 
     public CdiInjectorFactory(final BeanManager manager) {
         this.manager = manager;
-        this.extension = lookupResteasyCdiExtension();
-        sessionBeanInterface = extension.getSessionBeanInterface();
+        this.beanContainer = BeanManagerSupport.resolveRequiredSingleton(manager, ResteasyBeanContainer.class);
+        this.sessionBeans = BeanManagerSupport.resolveRequiredSingleton(manager, SessionBeans.class);
     }
 
     @Override
     public ValueInjector createParameterExtractor(Parameter parameter, ResteasyProviderFactory providerFactory) {
         if (parameter.getParamType() == Parameter.ParamType.CONTEXT && parameter.isContextType()
-                && extension.beanContainer().contains(parameter.getResourceClass().getClazz())) {
+                && beanContainer.contains(parameter.getResourceClass().getClazz())) {
             final Bean<?> bean = manager.resolve(manager.getBeans(parameter.getType(), ContextLiteral.INSTANCE));
             if (bean == null) {
                 throw Messages.MESSAGES.unableToResolveBeanType(parameter.getType().getName(), Context.class.getName());
@@ -94,14 +96,14 @@ public class CdiInjectorFactory implements InjectorFactory {
     @Override
     public PropertyInjector createPropertyInjector(ResourceClass resourceClass, ResteasyProviderFactory providerFactory) {
         return new CdiPropertyInjector(delegate.createPropertyInjector(resourceClass, providerFactory),
-                resourceClass.getClazz(), sessionBeanInterface, manager);
+                resourceClass.getClazz(), beanContainer, sessionBeans);
     }
 
     @Override
     public ConstructorInjector createConstructor(ResourceConstructor constructor, ResteasyProviderFactory providerFactory) {
         Class<?> clazz = constructor.getConstructor().getDeclaringClass();
 
-        ConstructorInjector injector = cdiConstructor(clazz);
+        ConstructorInjector injector = cdiConstructor(clazz, providerFactory);
         if (injector != null)
             return injector;
 
@@ -113,7 +115,7 @@ public class CdiInjectorFactory implements InjectorFactory {
     public ConstructorInjector createConstructor(Constructor constructor, ResteasyProviderFactory factory) {
         Class<?> clazz = constructor.getDeclaringClass();
 
-        ConstructorInjector injector = cdiConstructor(clazz);
+        ConstructorInjector injector = cdiConstructor(clazz, factory);
         if (injector != null)
             return injector;
 
@@ -123,7 +125,7 @@ public class CdiInjectorFactory implements InjectorFactory {
 
     @Override
     public ConstructorInjector createConstructor(final Class<?> clazz, final ResteasyProviderFactory providerFactory) {
-        final ConstructorInjector injector = cdiConstructor(clazz);
+        final ConstructorInjector injector = cdiConstructor(clazz, providerFactory);
         if (injector != null) {
             return injector;
         }
@@ -153,16 +155,17 @@ public class CdiInjectorFactory implements InjectorFactory {
         return CdiProxyUnwrapper.unwrapIfRequired(instance);
     }
 
-    protected ConstructorInjector cdiConstructor(Class<?> clazz) {
+    protected ConstructorInjector cdiConstructor(final Class<?> clazz, final ResteasyProviderFactory providerFactory) {
         if (!manager.getBeans(clazz).isEmpty()) {
             LogMessages.LOGGER.debug(Messages.MESSAGES.usingCdiConstructorInjector(clazz));
-            return new CdiConstructorInjector(clazz, manager);
+            return new CdiConstructorInjector(clazz, manager, providerFactory, instances);
         }
 
-        if (sessionBeanInterface.containsKey(clazz)) {
-            Type intfc = sessionBeanInterface.get(clazz);
+        final Map<Class<?>, Type> sessionBeanInterfaces = sessionBeans.interfaces();
+        if (sessionBeanInterfaces.containsKey(clazz)) {
+            Type intfc = sessionBeanInterfaces.get(clazz);
             LogMessages.LOGGER.debug(Messages.MESSAGES.usingInterfaceForLookup(intfc, clazz));
-            return new CdiConstructorInjector(intfc, manager);
+            return new CdiConstructorInjector(intfc, manager, providerFactory, instances);
         }
 
         return null;
@@ -174,7 +177,7 @@ public class CdiInjectorFactory implements InjectorFactory {
         // an Application.getSingletons() instance.
         final PropertyInjector propertyInjector = new PropertyInjectorImpl(resourceClass, factory,
                 Utils::isInjectAnnotated);
-        return new CdiPropertyInjector(propertyInjector, resourceClass, sessionBeanInterface, manager);
+        return new CdiPropertyInjector(propertyInjector, resourceClass, beanContainer, sessionBeans);
     }
 
     public ValueInjector createParameterExtractor(Class injectTargetClass, AccessibleObject injectTarget, String defaultName,
@@ -211,20 +214,11 @@ public class CdiInjectorFactory implements InjectorFactory {
         return bm;
     }
 
-    /**
-     * Lookup ResteasyCdiExtension instance that was instantiated during CDI bootstrap
-     *
-     * @return ResteasyCdiExtension instance
-     */
-    private ResteasyCdiExtension lookupResteasyCdiExtension() {
-        return manager.getExtension(ResteasyCdiExtension.class);
-    }
-
     private boolean isSessionBean(final Class<?> type) {
         // The client proxy class extends the bean class
         Class<?> current = type;
         while (current != null && current != Object.class) {
-            if (extension.isSessionBean(current)) {
+            if (sessionBeans.contains(current)) {
                 return true;
             }
             current = current.getSuperclass();

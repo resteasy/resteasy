@@ -516,4 +516,14 @@ public final class ThreadLocalResteasyProviderFactory extends ResteasyProviderFa
     public ThreadContexts getThreadContexts() {
         return getDelegate().getThreadContexts();
     }
+
+    @Override
+    public void addCloseable(final AutoCloseable closeable) {
+        getDelegate().addCloseable(closeable);
+    }
+
+    @Override
+    public void close() {
+        getDelegate().close();
+    }
 }

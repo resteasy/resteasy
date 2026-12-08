@@ -51,6 +51,47 @@ class BeanManagerSupport {
     }
 
     /**
+     * Returns the instance of a {@link jakarta.inject.Singleton @Singleton} bean RESTEasy registers for the type, which
+     * has no client proxy.
+     *
+     * @param beanManager the bean manager
+     * @param type        the bean type
+     * @param <T>         the bean type
+     *
+     * @return the instance, or {@code null} if there is no bean for the type
+     *
+     * @throws jakarta.enterprise.inject.AmbiguousResolutionException if the bean cannot be resolved
+     */
+    static <T> T resolveSingleton(final BeanManager beanManager, final Class<T> type) {
+        final Bean<?> bean = findBean(beanManager, type);
+        if (bean == null) {
+            return null;
+        }
+        return type.cast(beanManager.getReference(bean, type, beanManager.createCreationalContext(bean)));
+    }
+
+    /**
+     * Returns the instance of a {@link jakarta.inject.Singleton @Singleton} bean RESTEasy registers for the type, as
+     * {@link #resolveSingleton(BeanManager, Class)} does, and fails if there is none.
+     *
+     * @param beanManager the bean manager
+     * @param type        the bean type
+     * @param <T>         the bean type
+     *
+     * @return the instance
+     *
+     * @throws IllegalStateException                                  if there is no bean for the type
+     * @throws jakarta.enterprise.inject.AmbiguousResolutionException if the bean cannot be resolved
+     */
+    static <T> T resolveRequiredSingleton(final BeanManager beanManager, final Class<T> type) {
+        final T instance = resolveSingleton(beanManager, type);
+        if (instance == null) {
+            throw Messages.MESSAGES.unableToResolveBean(type.getName());
+        }
+        return instance;
+    }
+
+    /**
      * Resolves the bean for the type from the given beans, as {@link #findBean(BeanManager, Type)} does.
      *
      * @param beanManager the bean manager
@@ -75,9 +116,9 @@ class BeanManagerSupport {
 
     /**
      * Returns the instance of the bean. A {@code @Dependent} instance is tracked with the request and destroyed by
-     * {@link #releaseReferences(HttpRequest)}. If there is no request, e.g. when a provider is created, the instance is
-     * not tracked. The request is not looked up from the current context, as a long-lived instance may be created while
-     * a request is being processed.
+     * {@link #releaseReferences(HttpRequest)}. If there is no request, a {@code @Dependent} instance is not tracked,
+     * and RESTEasy does not destroy it. The request is not looked up from the current context, as a long-lived
+     * instance may be created while a request is being processed.
      *
      * @param request     the request the instance is created for or {@code null} if the instance is not created for a
      *                    request
@@ -89,15 +130,28 @@ class BeanManagerSupport {
      */
     static Object resolveBean(final HttpRequest request, final BeanManager beanManager, final Type type,
             final Bean<?> bean) {
-        final CreationalContext<?> creationalContext = beanManager.createCreationalContext(bean);
-        final Object instance = beanManager.getReference(bean, type, creationalContext);
-        final BeanReference reference = new BeanReference(bean, creationalContext, instance);
+        final BeanReference reference = createReference(beanManager, type, bean);
         // Only track the instance when the caller explicitly passes the request. A caller without a request is creating
         // a long-lived instance, e.g. a provider, which must not be destroyed when a request on the current thread ends.
         if (request != null && reference.isDependent()) {
             requestReferences(request, true).add(reference);
         }
-        return instance;
+        return reference.instance();
+    }
+
+    /**
+     * Creates a reference to the bean, which is not tracked. The caller closes the reference to destroy a
+     * {@code @Dependent} instance.
+     *
+     * @param beanManager the bean manager
+     * @param type        the bean type
+     * @param bean        the bean
+     *
+     * @return the reference to the bean
+     */
+    static BeanReference createReference(final BeanManager beanManager, final Type type, final Bean<?> bean) {
+        final CreationalContext<?> creationalContext = beanManager.createCreationalContext(bean);
+        return new BeanReference(bean, creationalContext, beanManager.getReference(bean, type, creationalContext));
     }
 
     /**
@@ -121,7 +175,7 @@ class BeanManagerSupport {
             BeanReference reference;
             // Released outside the lock, as @PreDestroy of a dependent instance runs application code
             while ((reference = references.poll()) != null) {
-                reference.release();
+                reference.close();
             }
         }
     }

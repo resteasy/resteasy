@@ -17,7 +17,7 @@ public class CDIModulesSingletonsApplication extends Application {
 
     @Override
     public Set<Class<?>> getClasses() {
-        return Set.of(CDIModulesLibraryProviderResource.class);
+        return Set.of(CDIModulesLibraryProviderResource.class, CDIModulesParamResource.class);
     }
 
     @Override
