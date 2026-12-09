@@ -88,6 +88,12 @@
                                             <name>domain</name>
                                         </excluded-packages>
                                     </feature-pack>
+                                    <!-- Until WildFly 43.0.0.Beta1 is out, we need to use the RESTEasy Feature Pack -->
+                                    <feature-pack>
+                                        <groupId>org.jboss.resteasy</groupId>
+                                        <artifactId>galleon-preview-feature-pack</artifactId>
+                                        <version>${resteasy.channel.manifest.version}</version>
+                                    </feature-pack>
                                 </feature-packs>
                                 <channels>
                                     <!-- If the server.version is blank the newest version of WildFly will be used. Otherwise, be
@@ -219,6 +225,12 @@
                                             <includedPackages>
                                                 <package>org.jboss.resteasy.resteasy-rxjava2</package>
                                             </includedPackages>
+                                        </feature-pack>
+                                        <!-- Until WildFly 43.0.0.Beta1 is out, we need to use the RESTEasy Feature Pack -->
+                                        <feature-pack>
+                                            <groupId>org.jboss.resteasy</groupId>
+                                            <artifactId>galleon-preview-feature-pack</artifactId>
+                                            <version>${resteasy.channel.manifest.version}</version>
                                         </feature-pack>
                                     </feature-packs>
                                     <layers>
