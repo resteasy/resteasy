@@ -83,7 +83,7 @@ public class ResourceLocatorInvoker implements ResourceInvoker {
                 .getAttribute(ResourceMethodRegistry.REGISTRY_MATCHING_EXCEPTION);
         Object obj = methodInjector.injectArguments(request, response);
         if (obj == null || !(obj instanceof CompletionStage)) {
-            return constructLocator(locator, uriInfo, (Object[]) obj);
+            return constructLocator(request, response, locator, uriInfo, (Object[]) obj);
         }
         @SuppressWarnings("unchecked")
         CompletionStage<Object[]> stagedArgs = (CompletionStage<Object[]>) obj;
@@ -94,17 +94,16 @@ public class ResourceLocatorInvoker implements ResourceInvoker {
             SynchronousDispatcher.rethrow(t);
             // never reached
             return null;
-        }).thenApply(args -> {
-            return constructLocator(locator, uriInfo, args);
-        });
+        }).thenApply(args -> constructLocator(request, response, locator, uriInfo, args));
     }
 
-    private Object constructLocator(Object locator, ResteasyUriInfo uriInfo, Object[] args) {
+    private Object constructLocator(final HttpRequest request, final HttpResponse response, Object locator,
+            ResteasyUriInfo uriInfo, Object[] args) {
         try {
             uriInfo.pushCurrentResource(locator);
             Object subResource = method.getMethod().invoke(locator, args);
             if (subResource instanceof Class) {
-                subResource = this.providerFactory.injectedInstance((Class<?>) subResource);
+                subResource = this.providerFactory.injectedInstance((Class<?>) subResource, request, response);
             }
             return subResource;
 

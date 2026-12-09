@@ -352,6 +352,10 @@ public interface LogMessages extends BasicLogger {
             + "The annotations will be ignored.")
     void rbacAnnotationsIgnoredSecurityDisabled(String propertyName);
 
+    @LogMessage(level = Level.WARN)
+    @Message(id = 2440, value = "Failed to close %s")
+    void failedToClose(@Cause Throwable cause, Object closeable);
+
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////
     //                                                  TRACE                                                //
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////

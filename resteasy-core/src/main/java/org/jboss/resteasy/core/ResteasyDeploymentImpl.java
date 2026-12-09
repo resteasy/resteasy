@@ -138,10 +138,17 @@ public class ResteasyDeploymentImpl implements ResteasyDeployment {
         try {
             startInternal();
         } catch (Throwable t) {
-            // A failed start never reaches stop(), so remove any global factory this deployment installed. Otherwise
-            // it is left as the global factory and used by other deployments.
+            // A failed start never reaches stop(), so remove any global factory this deployment installed and close the
+            // instances the factory created. Otherwise, it is left as the global factory and used by other deployments.
             ResteasyProviderFactory.clearInstanceIfEqual(threadLocalProviderFactory);
             ResteasyProviderFactory.clearInstanceIfEqual(providerFactory);
+            if (providerFactory != null) {
+                try {
+                    providerFactory.close();
+                } catch (Throwable e) {
+                    t.addSuppressed(e);
+                }
+            }
             throw t;
         } finally {
             ThreadLocalResteasyProviderFactory.pop();
@@ -679,6 +686,10 @@ public class ResteasyDeploymentImpl implements ResteasyDeployment {
         // Shutdown the executors
         shutdownExecutor(executorService, "executor");
         shutdownExecutor(scheduledExecutorService, "scheduled executor");
+        // Close what the providers hold once no task can use them
+        if (providerFactory != null) {
+            providerFactory.close();
+        }
     }
 
     private void shutdownExecutor(ExecutorService executor, String name) {

@@ -5,6 +5,8 @@
 
 package org.jboss.resteasy.cdi;
 
+import java.util.Optional;
+
 import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.spi.BeanManager;
 
@@ -25,7 +27,8 @@ import org.jboss.resteasy.spi.metadata.ResourceClass;
 @Priority(10)
 public class CdiAwareRegistry extends ResourceMethodRegistry implements Registry {
 
-    private volatile ResteasyBeanContainer beanContainer;
+    // null until resolved; empty if CDI is not available
+    private volatile Optional<ResteasyBeanContainer> beanContainer;
     private volatile BeanManager beanManager;
 
     public CdiAwareRegistry(final ResteasyProviderFactory providerFactory) {
@@ -108,11 +111,8 @@ public class CdiAwareRegistry extends ResourceMethodRegistry implements Registry
      */
     private boolean isCdiManaged(final Class<?> clazz) {
         try {
-            // Check if CDI is active
-            if (!ResteasyCdiExtension.isCDIActive()) {
-                return false;
-            }
-            if (resolveBeanContainer().contains(clazz)) {
+            final Optional<ResteasyBeanContainer> container = resolveBeanContainer();
+            if (container.isPresent() && container.get().contains(clazz)) {
                 return true;
             }
 
@@ -124,20 +124,38 @@ public class CdiAwareRegistry extends ResourceMethodRegistry implements Registry
     }
 
     /**
-     * Lookup ManagedResources instance that was instantiated during CDI bootstrap
+     * Resolves the {@link ResteasyBeanContainer} bean of the deployment once.
      *
-     * @return ManagedResources instance
+     * @return the bean container, or an empty optional if no bean manager is available or it has no bean container
      */
-    private ResteasyBeanContainer resolveBeanContainer() {
+    private Optional<ResteasyBeanContainer> resolveBeanContainer() {
         if (beanContainer == null) {
             synchronized (this) {
                 if (beanContainer == null) {
-                    final BeanManager manager = getBeanManager();
-                    beanContainer = manager.getExtension(ResteasyCdiExtension.class).beanContainer();
+                    beanContainer = Optional.ofNullable(lookupBeanContainer());
                 }
             }
         }
         return beanContainer;
+    }
+
+    private ResteasyBeanContainer lookupBeanContainer() {
+        final BeanManager manager;
+        try {
+            manager = getBeanManager();
+        } catch (RuntimeException e) {
+            // CDI is not available, e.g. resteasy-cdi is on the class path of an application which does not use CDI
+            LogMessages.LOGGER.debugf(e, "No bean manager found, resources are not obtained from CDI");
+            return null;
+        }
+        if (manager == null) {
+            return null;
+        }
+        final ResteasyBeanContainer container = BeanManagerSupport.resolveSingleton(manager, ResteasyBeanContainer.class);
+        if (container == null) {
+            LogMessages.LOGGER.missingBeanContainer(ResteasyBeanContainer.class.getName());
+        }
+        return container;
     }
 
     private BeanManager getBeanManager() {

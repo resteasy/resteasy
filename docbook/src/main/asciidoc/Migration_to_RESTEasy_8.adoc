@@ -12,24 +12,6 @@ without a `beans.xml`. Resources are `@RequestScoped` by default, and providers 
 [[_migration_8_deployment_failures]]
 === Changes that fail the deployment
 
-==== Providers declared `@Dependent`
-
-A provider class annotated with `@Provider` and explicitly declared `@Dependent` fails the deployment (RESTEASY010670).
-Providers are application singletons.
-
-[source,java]
-----
-@Provider
-@Dependent // fails the deployment
-public class MyFilter implements ContainerRequestFilter {
-    // ...
-}
-----
-
-Declare the provider `@ApplicationScoped` or `@Singleton`, or remove the scope annotation, as `@Provider` defaults to
-`@ApplicationScoped`. A provider class which declares type variables is excluded, as CDI requires it to be
-`@Dependent`.
-
 ==== Public fields of normal scoped resources and providers
 
 A normal scoped bean must not declare a non-static public field. A resource or provider with such a field fails the
@@ -64,8 +46,10 @@ The same applies to a `@BeanParam` class which was not a bean before, as it's no
 ==== Beans for {spec-name} context types
 
 RESTEasy provides the CDI beans for the {spec-name} context types, e.g. `UriInfo`, `HttpHeaders` and `Sse`. A bean of
-the application for one of these types with the `@Default` or `@Context` qualifier, e.g. a producer method, fails the
-deployment (RESTEASY010660). Remove the bean, or give it a qualifier of its own.
+the application for one of these types with the `@Default` or `@Context` qualifier, e.g. a producer method, is
+ambiguous with the bean RESTEasy provides, so an injection point which resolves it fails the deployment. The same
+applies to a bean of the application for the `Application`, other than the `Application` subclass itself. Remove the
+bean, or give it a qualifier of its own.
 
 ==== Invalid constraint definitions and declarations
 
@@ -89,33 +73,26 @@ no-argument constructor. A class with only an `@Inject` constructor cannot be pr
 * A class which declares type variables, e.g. a generic base resource `CrudResource<T>` annotated with `@Path`. CDI
 only allows such a bean to be `@Dependent`.
 
-If such a class does not declare a scope itself, RESTEasy is lenient and logs a warning:
+If such a class does not declare a scope itself, RESTEasy is lenient: it uses the scope below and logs a warning, except
+for a provider which declares type variables.
 
-[cols="1,1,1"]
+[cols="1,1"]
 |===
-|Class |Scope used |Warning
+|Class |Scope used
 
 |Unproxyable resource
 |`@Dependent`
-|RESTEASY011010
 
 |Unproxyable provider
 |`@Singleton`
-|RESTEASY011005
 
 |Resource or provider declaring type variables
 |`@Dependent`
-|RESTEASY011020
 |===
 
-Declare `@Dependent` or `@Singleton` on the class to avoid the warning and to be portable. A class which explicitly
-declares a normal scope it cannot have fails the deployment, following the CDI rules.
-
-==== Other `@Dependent` providers
-
-A provider whose CDI bean is `@Dependent` and which is not covered above logs a warning (RESTEASY011015) when it is
-registered, e.g. a provider class without `@Provider` declared `@Dependent`, or a provider created by a producer method
-without a scope. RESTEasy still creates a single instance of it. Declare a scope to avoid the warning.
+Declare the scope on the class to avoid the warning and to be portable. A class which declares a normal scope it cannot
+have fails, following the CDI rules: a class which declares type variables fails the deployment, and a class which
+cannot be proxied fails with an `UnproxyableResolutionException` when RESTEasy obtains it.
 
 ==== Providers without `@Provider` in `bean-discovery-mode="all"` archives
 
@@ -126,11 +103,16 @@ proxied, or `@Dependent` if it declares type variables. Before, it was a `@Depen
 [[_migration_8_bean_param]]
 ==== `@BeanParam` classes
 
-A class used for a `@BeanParam` field, setter method or parameter of a resource, which is not a bean and has a
-no-argument or `@Inject` constructor, is made a `@Dependent` bean. CDI creates it and injects all its members, including
+A class used for a `@BeanParam` field, setter method or parameter of a resource, which is not a bean, is made a
+`@Dependent` bean if it has a no-argument constructor, an `@Inject` constructor, or a public constructor whose parameters
+all have a parameter annotation, or `@Context` and a context type. CDI creates it and injects all its members, including
 `@Inject` members, which were not injected before.
 
-A `@BeanParam` class with a normal scope, e.g. `@RequestScoped`, logs a warning (RESTEASY011025). The injected instance
+RESTEasy makes the class a bean with a portable extension, which a CDI Lite container does not run. With CDI Lite,
+declare a bean defining annotation such as `@Dependent` on the class, and `@Inject` on its constructor if it has no
+no-argument constructor.
+
+A `@BeanParam` class with a normal scope, e.g. `@RequestScoped`, logs a warning. The injected instance
 is a client proxy, whose fields do not hold the parameter values, e.g. when a `@Valid` class is validated. Declare
 `@Dependent` on the class instead.
 
@@ -143,6 +125,41 @@ A resource declared `@Dependent` is created through CDI for each request and des
 method, when the request completes. For a suspended request, this is when the asynchronous response completes, e.g.
 after it was resumed, cancelled or timed out. The same applies to `@Dependent` beans returned from
 `ResourceContext.getResource()`. The application must not keep references to these instances beyond the request.
+
+==== `@Dependent` providers are destroyed when the deployment stops
+
+A provider whose CDI bean is `@Dependent`, e.g. a `@Provider` class declared `@Dependent`, is created once for each
+deployment, even if it implements several provider contracts. RESTEasy destroys it, including its `@PreDestroy` method,
+when the deployment stops.
+
+==== Classes which declare `@Inject`
+
+If a resource, provider or `Application` subclass, or one of its superclasses, declares `@Inject` on any field, method
+or constructor, RESTEasy adds `@Inject` to none of its members and logs a warning naming the `@Context` and
+parameter-annotated members without `@Inject`. RESTEasy injects those members itself, not through CDI.
+
+[source,java]
+----
+@Path("/items")
+public class ItemResource {
+    @Inject
+    ItemService service;
+
+    @Context // injected by RESTEasy, not CDI, and named in the warning
+    UriInfo uriInfo;
+}
+----
+
+Add `@Inject` to the members CDI should inject.
+
+==== Resources, providers and `Application` subclasses are obtained from CDI
+
+RESTEasy obtains each resource, provider and `Application` subclass which is a CDI bean from CDI, whatever its scope.
+Before, RESTEasy created these classes itself, so CDI interceptors and decorators did not apply to them:
+
+* A resource declared `@Singleton`.
+* An `Application` subclass declared `@Dependent` or `@Singleton`.
+* A provider without `@Provider` which declares a scope.
 
 ==== Resource instances are CDI client proxies
 
@@ -335,3 +352,18 @@ the classes RESTEasy cannot validate itself, i.e. session beans with class, fiel
 implementation returning `true` for all classes validates resources created by CDI twice.
 * `GeneralValidatorImpl.isValidatable(Class)` no longer depends on whether CDI is active.
 * `resteasy-validator-provider` no longer depends on `resteasy-cdi` or the CDI API.
+* `ResteasyParamCdiExtension` is removed. The build compatible extension `ResteasyBuildCompatibleExtension` assigns the
+default scopes, adds `@Inject` to members and constructors, and registers the parameter annotations as qualifiers with
+their beans. The portable extension `ResteasyCdiExtension` keeps the support for session beans, the
+`JaxrsInjectionTarget`, the beans for the Servlet types and the `@BeanParam` classes which are not beans.
+* `ResteasyCdiExtension.observeResources(...)`, `observeProviders(...)` and `observeApplications(...)` only make
+stateless and singleton session beans `@Dependent`. A subclass which overrides them to assign a default scope must
+remove the override.
+* `ResteasyCdiExtension.isCDIActive()` is removed.
+* `ResteasyBeanContainer` is no longer public.
+* The constructor of `CdiConstructorInjector` is no longer public. `CdiInjectorFactory.cdiConstructor(Class)` is
+replaced by `cdiConstructor(Class, ResteasyProviderFactory)`, which is the protected method to override.
+* `ResteasyProviderFactory` has the abstract methods `addCloseable(AutoCloseable)` and `close()`. A factory closes the
+objects added to it when it is closed, and `ResteasyDeploymentImpl.stop()` closes the deployment's factory, which
+destroys its `@Dependent` providers. A subclass which does not extend `ResteasyProviderFactoryImpl` or
+`ResteasyProviderFactoryDelegate` must implement them.

@@ -18,9 +18,8 @@ As a result, CDI services like injection, lifecycle management, events, decorati
 
 === Default scopes
 
-A component that does not declare a scope gets the default scope of its kind. The `@Path`, `@Provider` and
-`@ApplicationPath` annotations are CDI stereotypes, which define these defaults, and RESTEasy applies the same defaults
-to components without these annotations:
+A component that does not declare a scope gets the default scope of its kind, which RESTEasy adds to the class. The
+same defaults apply to components without `@Path`, `@Provider` or `@ApplicationPath`:
 
 [cols="1,2"]
 |===
@@ -35,6 +34,9 @@ variables.
 RESTEasy still creates one instance of the provider.
 
 |`Application` subclass
+|`@ApplicationScoped`. `@Singleton` if the class cannot be proxied. `@Dependent` if it declares type variables.
+
+|Resource which is also a provider or an `Application` subclass
 |`@ApplicationScoped`
 
 |Stateless or singleton session bean
@@ -42,8 +44,18 @@ RESTEasy still creates one instance of the provider.
 `@ApplicationScoped`.
 |===
 
-If a resource or provider cannot be proxied or declares type variables, RESTEasy uses the `@Dependent` or `@Singleton`
-scope from the table above and logs a warning. To avoid the warning, declare that scope on the class.
+If a resource cannot be proxied or declares type variables, or a provider cannot be proxied, RESTEasy uses the
+`@Dependent` or `@Singleton` scope from the table above and logs a warning. To avoid the warning, declare that scope on
+the class.
+
+RESTEasy creates a provider whose bean is `@Dependent` once for each deployment, and destroys it, including its
+`@PreDestroy` method, when the deployment stops.
+
+RESTEasy recognizes a scope or stereotype by the `@NormalScope`, `@Scope` or `@Stereotype` annotation on its
+annotation type. It does not recognize one that a portable extension registers with `BeforeBeanDiscovery.addScope` or
+`addStereotype`, and adds the default scope anyway. With such a scope, the class has two scopes and fails the
+deployment. With such a stereotype, the default scope replaces the scope of the stereotype. Declare the default scope
+yourself, or annotate the annotation type.
 
 === Constructor Injection
 
@@ -107,6 +119,10 @@ Using `protected` or package-private constructors follows CDI best practices by 
 {spec-name} parameter annotations (`@PathParam`, `@QueryParam`, `@HeaderParam`, `@MatrixParam`, `@CookieParam`,
 `@FormParam`, and `@BeanParam`) are registered as CDI qualifiers by RESTEasy. This allows parameter values to be
 injected directly via CDI without requiring a no-arg constructor at all.
+
+RESTEasy does not support an injected parameter whose type is an array of a type variable, such as a `T[]` field in a
+generic superclass. If you inject one, the deployment fails with an unsatisfied dependency. Declare the array type in
+the subclass instead, for example `Long[]`.
 
 ==== Constructor Parameter Injection
 
@@ -261,26 +277,55 @@ RESTEasy adds `@Inject` in the following cases:
 |Resource, provider or `Application` subclass
 |The member is annotated with `@Context`, and its type is a context type.
 
-|Constructor
-|Resource, provider or `Application` subclass
-|A parameter is annotated with `@Context`, and its type is a context type. RESTEasy adds `@Inject` to the public
-constructor with the most parameters, unless a constructor is already annotated with `@Inject`.
-
 |Field or method
 |Resource, or a `@BeanParam` class that is not a bean
 |The member is annotated with a parameter annotation, such as `@QueryParam`.
 
 |Constructor
-|Resource, or a `@BeanParam` class that is not a bean
-|A parameter is annotated with a parameter annotation. RESTEasy adds `@Inject` to each such constructor, and CDI fails
-the deployment if a class has more than one `@Inject` constructor, so declare only one. RESTEasy does not add `@Inject`
-to the constructors of a resource that CDI cannot proxy, such as a `final` class or a class without a non-private
-no-arg constructor.
+|Resource, provider, or a `@BeanParam` class that is not a bean
+|No constructor is annotated with `@Inject`. RESTEasy adds `@Inject` to the public constructor with the most
+parameters, of the constructors whose parameters can all be injected. A parameter can be injected if it is annotated
+with `@Context` and its type is a context type. The parameter of a resource can also be annotated with a parameter
+annotation, and the parameter of a `@BeanParam` class with a parameter annotation other than `@BeanParam`. If two
+constructors have the most parameters, RESTEasy logs a warning and always chooses the same one. Declare `@Inject` on
+the constructor to use instead. RESTEasy does not add `@Inject` to a constructor of an `Application` subclass.
 |===
 
 The context types are `Application`, `Configuration`, `HttpHeaders`, `Providers`, `Request`, `ResourceContext`,
 `ResourceInfo`, `SecurityContext`, `Sse`, `UriInfo` and `org.jboss.resteasy.spi.HttpRequest`, and, in a Servlet
 container, `HttpServletRequest`, `HttpServletResponse`, `ServletConfig` and `ServletContext`.
+
+If a class or one of its superclasses declares `@Inject` on any field, method or constructor, RESTEasy adds `@Inject`
+to none of its members and logs a warning naming the `@Context` and parameter-annotated members without `@Inject`.
+RESTEasy injects those members itself, not through CDI. Add `@Inject` to the members CDI should inject.
+
+If such a class has neither a constructor without parameters nor a constructor annotated with `@Inject`, CDI cannot
+create it, and the deployment fails. Annotate the constructor CDI should use with `@Inject`.
+
+=== Client providers
+
+RESTEasy creates a provider class you register on a client, such as `client.register(LoggingFilter.class)`, itself and
+not through CDI, so CDI does not inject it. To use a CDI bean as a client provider, inject the bean and register the
+instance. Use a bean which lives at least as long as the client, such as an `@ApplicationScoped` bean. A client may
+call the provider from another thread or after the request completes, where a `@RequestScoped` bean is not available.
+
+[source,java]
+----
+@ApplicationScoped
+public class LoggingFilter implements ClientRequestFilter {
+    // ...
+}
+
+// In a bean which uses the client
+@Inject
+LoggingFilter filter;
+
+public String fetch() {
+    try (Client client = ClientBuilder.newClient().register(filter)) {
+        return client.target("https://example.com/items").request().get(String.class);
+    }
+}
+----
 
 === Configuration within WildFly
 

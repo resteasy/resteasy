@@ -6,6 +6,7 @@
 package org.jboss.resteasy.spi;
 
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.container.ResourceInfo;
@@ -45,6 +46,10 @@ public class RequiredContextTypes {
 
     );
 
+    private static final Set<String> CONTEXT_TYPE_NAMES = CONTEXT_TYPES.stream()
+            .map(Class::getName)
+            .collect(Collectors.toUnmodifiableSet());
+
     private static final Set<String> ADDITIONAL_CONTEXT_TYPES = Set.of(
             "jakarta.servlet.http.HttpServletRequest",
             "jakarta.servlet.http.HttpServletResponse",
@@ -65,5 +70,17 @@ public class RequiredContextTypes {
             return true;
         }
         return ADDITIONAL_CONTEXT_TYPES.contains(type.getName());
+    }
+
+    /**
+     * Checks whether the named type is a context type which may be injected. The name must match a context type
+     * exactly, so the name of an {@link Application} subclass does not match.
+     *
+     * @param typeName the fully qualified name of the type to check
+     *
+     * @return {@code true} if the type is a context type, otherwise {@code false}
+     */
+    public static boolean isContextType(final String typeName) {
+        return CONTEXT_TYPE_NAMES.contains(typeName) || ADDITIONAL_CONTEXT_TYPES.contains(typeName);
     }
 }

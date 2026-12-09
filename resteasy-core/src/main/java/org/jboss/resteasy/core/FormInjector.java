@@ -45,7 +45,7 @@ public class FormInjector implements ValueInjector {
 
     @Override
     public Object inject(HttpRequest request, HttpResponse response, boolean unwrapAsync) {
-        Object obj = constructorInjector.construct(unwrapAsync);
+        Object obj = constructorInjector.construct(request, response, unwrapAsync);
         if (obj instanceof CompletionStage) {
             @SuppressWarnings("unchecked")
             CompletionStage<Object> stage = (CompletionStage<Object>) obj;

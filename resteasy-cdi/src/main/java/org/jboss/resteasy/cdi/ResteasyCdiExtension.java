@@ -6,12 +6,17 @@
 package org.jboss.resteasy.cdi;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
 import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -21,74 +26,79 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 import jakarta.decorator.Decorator;
-import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.context.NormalScope;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.inject.AmbiguousResolutionException;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Default;
-import jakarta.enterprise.inject.Instance;
+import jakarta.enterprise.inject.Stereotype;
 import jakarta.enterprise.inject.literal.InjectLiteral;
 import jakarta.enterprise.inject.spi.AfterBeanDiscovery;
 import jakarta.enterprise.inject.spi.AfterDeploymentValidation;
+import jakarta.enterprise.inject.spi.AfterTypeDiscovery;
+import jakarta.enterprise.inject.spi.Annotated;
+import jakarta.enterprise.inject.spi.AnnotatedConstructor;
+import jakarta.enterprise.inject.spi.AnnotatedField;
+import jakarta.enterprise.inject.spi.AnnotatedMethod;
+import jakarta.enterprise.inject.spi.AnnotatedParameter;
 import jakarta.enterprise.inject.spi.AnnotatedType;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
-import jakarta.enterprise.inject.spi.BeforeBeanDiscovery;
+import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.enterprise.inject.spi.Extension;
 import jakarta.enterprise.inject.spi.InjectionTarget;
 import jakarta.enterprise.inject.spi.ProcessAnnotatedType;
-import jakarta.enterprise.inject.spi.ProcessBean;
-import jakarta.enterprise.inject.spi.ProcessBeanAttributes;
 import jakarta.enterprise.inject.spi.ProcessInjectionTarget;
-import jakarta.enterprise.inject.spi.ProcessManagedBean;
 import jakarta.enterprise.inject.spi.ProcessSessionBean;
-import jakarta.enterprise.inject.spi.ProcessSyntheticBean;
 import jakarta.enterprise.inject.spi.WithAnnotations;
+import jakarta.enterprise.inject.spi.configurator.AnnotatedConstructorConfigurator;
+import jakarta.enterprise.inject.spi.configurator.AnnotatedFieldConfigurator;
+import jakarta.enterprise.inject.spi.configurator.AnnotatedMethodConfigurator;
+import jakarta.enterprise.inject.spi.configurator.AnnotatedParameterConfigurator;
+import jakarta.enterprise.inject.spi.configurator.AnnotatedTypeConfigurator;
 import jakarta.inject.Inject;
+import jakarta.inject.Scope;
 import jakarta.inject.Singleton;
-import jakarta.interceptor.Interceptor;
 import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.ApplicationPath;
+import jakarta.ws.rs.BeanParam;
+import jakarta.ws.rs.CookieParam;
+import jakarta.ws.rs.FormParam;
+import jakarta.ws.rs.HeaderParam;
+import jakarta.ws.rs.MatrixParam;
 import jakarta.ws.rs.Path;
-import jakarta.ws.rs.client.Client;
-import jakarta.ws.rs.client.ClientBuilder;
-import jakarta.ws.rs.container.ResourceContext;
-import jakarta.ws.rs.container.ResourceInfo;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Application;
-import jakarta.ws.rs.core.Configuration;
 import jakarta.ws.rs.core.Context;
-import jakarta.ws.rs.core.HttpHeaders;
-import jakarta.ws.rs.core.Request;
-import jakarta.ws.rs.core.SecurityContext;
-import jakarta.ws.rs.core.UriInfo;
 import jakarta.ws.rs.ext.Provider;
-import jakarta.ws.rs.ext.Providers;
-import jakarta.ws.rs.sse.Sse;
 
 import org.jboss.resteasy.cdi.i18n.LogMessages;
 import org.jboss.resteasy.cdi.i18n.Messages;
 import org.jboss.resteasy.core.ResteasyContext;
-import org.jboss.resteasy.plugins.providers.RegisterBuiltin;
-import org.jboss.resteasy.plugins.providers.sse.SseImpl;
-import org.jboss.resteasy.spi.HttpRequest;
 import org.jboss.resteasy.spi.RequiredContextTypes;
 
 /**
- * A CDI {@link Extension} that integrates Jakarta REST components with CDI. This extension:
+ * A CDI {@link Extension} that integrates Jakarta REST components with CDI where a build compatible extension cannot.
+ * The default scopes and the {@link jakarta.inject.Inject @Inject} added to legacy injection points are handled by
+ * {@link ResteasyBuildCompatibleExtension}. This extension:
  * <ul>
- * <li>Assigns default scopes to discovered Jakarta REST resources ({@link RequestScoped}), providers
- * ({@link ApplicationScoped}), and {@link Application} subclasses ({@link ApplicationScoped})</li>
- * <li>Adds {@link jakarta.inject.Inject @Inject} to {@link jakarta.ws.rs.core.Context @Context}-annotated fields,
- * setter methods, and constructors so that CDI can inject context values</li>
- * <li>Registers the {@link Context @Context} and {@link Default @Default} beans for the Jakarta REST context types</li>
+ * <li>Makes a stateless or singleton session bean which is a resource, provider or
+ * {@link jakarta.ws.rs.core.Application Application} subclass {@link Dependent @Dependent} if it does not declare a
+ * scope</li>
+ * <li>Registers the {@link Context @Context} and {@link Default @Default} beans for the Jakarta Servlet types</li>
  * <li>Wraps {@link InjectionTarget} instances for Jakarta REST components within {@link JaxrsInjectionTarget}
  * to handle property injection and validation</li>
- * <li>Builds the session bean interface map used by {@link CdiInjectorFactory} for EJB lookup</li>
- * <li>Tracks CDI-managed Jakarta REST components in the {@link ResteasyBeanContainer}</li>
+ * <li>Registers the session beans which are Jakarta REST components, and their lookup interfaces, as a bean used
+ * by {@link CdiInjectorFactory} for EJB lookup</li>
+ * <li>Makes each {@link BeanParam @BeanParam} aggregator of a resource which CDI did not discover a
+ * {@link Dependent @Dependent} bean, adds {@link Inject @Inject} to its {@code @*Param}-annotated members and to the
+ * constructor chosen for injection, and warns about aggregators with a normal scope</li>
  * </ul>
  *
  * @author Jozef Hartinger
@@ -96,170 +106,37 @@ import org.jboss.resteasy.spi.RequiredContextTypes;
  */
 @SuppressWarnings("removal")
 public class ResteasyCdiExtension implements Extension {
-    private static boolean active;
-    private static final String JAKARTA_EJB_STATEFUL = "jakarta.ejb.Stateful";
     private static final String JAKARTA_EJB_STATELESS = "jakarta.ejb.Stateless";
     private static final String JAKARTA_EJB_SINGLETON = "jakarta.ejb.Singleton";
-
-    // Context types which change per request or per deployment, resolved on each invocation by a proxy
-    private static final List<Class<?>> PROXIED_CONTEXT_TYPES = List.of(
-            Configuration.class,
-            HttpHeaders.class,
-            HttpRequest.class,
-            Providers.class,
-            Request.class,
-            ResourceContext.class,
-            ResourceInfo.class,
-            SecurityContext.class,
-            UriInfo.class);
-
-    public static boolean isCDIActive() {
-        return active;
-    }
+    private static final String BEAN_PARAM_ID = ResteasyCdiExtension.class.getName() + ".beanParam";
 
     private final Map<Class<?>, Type> sessionBeanInterface = new HashMap<>();
     private final Set<Class<?>> sessionBeans = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Set<Class<?>> beanContainer = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Set<Class<? extends Application>> applications = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    // Types whose scope is decided in observeBeanAttributes(), once it's known whether CDI accepted the type as a bean
-    private final Set<Class<?>> resourceTypes = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Set<Class<?>> providerTypes = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Set<Class<?>> applicationTypes = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private boolean generateClientBean = true;
-    private volatile ResteasyBeanContainer resteasyBeanContainer;
+    private final Set<Class<?>> beanParamTypes = ConcurrentHashMap.newKeySet();
+    private final Set<Class<?>> discoveredTypes = ConcurrentHashMap.newKeySet();
 
     /**
-     * Obtain BeanManager reference for future use.
-     *
-     * @param event event
-     */
-    public void observeBeforeBeanDiscovery(@Observes BeforeBeanDiscovery event) {
-        active = true;
-        event.addQualifier(Context.class);
-    }
-
-    /**
-     * Process any client beans.
-     *
-     * @param pb the bean being processed
-     */
-    public void processClientBean(@Observes final ProcessBean<?> pb) {
-        // this method will get notified if there is any bean of type `Client` created
-        if (pb.getBean().getTypes().contains(Client.class)) {
-            final Set<Annotation> qualifiers = pb.getBean()
-                    .getQualifiers(); // you want to detect beans with no explicit qualifiers
-            if (qualifiers.contains(Any.Literal.INSTANCE) && qualifiers.contains(Default.Literal.INSTANCE)) {
-                generateClientBean = false;
-            }
-        }
-    }
-
-    /**
-     * Fails the deployment if a bean other than the ones registered by this extension is a {@link Default @Default} or
-     * {@link Context @Context} bean for a Jakarta REST context type. These would be ambiguous with the beans this
-     * extension always registers.
-     *
-     * @param event the bean being processed
-     */
-    public void validateContextTypeBeans(@Observes final ProcessBean<?> event) {
-        if (event instanceof ProcessSyntheticBean<?> syntheticBean
-                && syntheticBean.getSource() instanceof ResteasyCdiExtension) {
-            return;
-        }
-        final Bean<?> bean = event.getBean();
-        final Set<Annotation> qualifiers = bean.getQualifiers();
-        if (!qualifiers.contains(Default.Literal.INSTANCE) && !qualifiers.contains(ContextLiteral.INSTANCE)) {
-            return;
-        }
-        for (Type type : bean.getTypes()) {
-            if (type == Sse.class || PROXIED_CONTEXT_TYPES.contains(type)) {
-                event.addDefinitionError(Messages.MESSAGES.contextTypeBeanDefined(bean, type.getTypeName()));
-            }
-        }
-    }
-
-    /**
-     * Fails the deployment if a provider is explicitly declared {@link Dependent @Dependent}. Providers are application
-     * singletons, while each injection of a {@code @Dependent} bean creates a new instance. A provider which declares
-     * type variables is excluded, as CDI requires such a bean to be {@code @Dependent}. Session beans are excluded, as an
-     * unscoped session bean is made {@code @Dependent}.
-     *
-     * @param event the managed bean being processed
-     */
-    public void validateProviderScope(@Observes final ProcessManagedBean<?> event) {
-        final AnnotatedType<?> type = event.getAnnotatedBeanClass();
-        // A bean whose type declares type variables must be @Dependent
-        if (providerTypes.contains(type.getJavaClass()) && type.isAnnotationPresent(Dependent.class)
-                && type.getJavaClass().getTypeParameters().length == 0) {
-            event.addDefinitionError(Messages.MESSAGES.dependentProvider(type.getJavaClass().getName()));
-        }
-    }
-
-    /**
-     * Registers producers for required injections types and for a {@link Client REST client}.
+     * Registers the bean which holds the session beans that are Jakarta REST components.
      *
      * @param event the after bean discovery event
      */
     public void registerBeans(@Observes final AfterBeanDiscovery event) {
-        if (generateClientBean) {
-            event.addBean().addTransitiveTypeClosure(Client.class)
-                    .scope(ApplicationScoped.class)
-                    .produceWith(instance -> {
-                        // If the application defines a ClientBuilder bean, build the client from it
-                        final Instance<ClientBuilder> builder = instance.select(ClientBuilder.class);
-                        if (builder.isResolvable()) {
-                            return builder.get().build();
-                        }
-                        return ClientBuilder
-                                .newClient(RegisterBuiltin.getClientInitializedResteasyProviderFactory(getClassLoader()));
-                    })
-                    .disposeWith((client, instance) -> client.close());
-        }
-        resteasyBeanContainer = new DefaultResteasyBeanContainer(beanContainer);
-        beanContainer.clear();
+        // Copied here, as the beans may be created after the extension clears its state
+        final SessionBeans sessionBeanState = new SessionBeans(sessionBeans, sessionBeanInterface);
+        event.addBean().types(SessionBeans.class)
+                .scope(Singleton.class)
+                .createWith(context -> sessionBeanState);
     }
 
     /**
-     * Registers producers for the Jakarta REST context types, the {@link Application} and the Jakarta Servlet types
-     * which are required to be injectable.
-     * <p>
-     * The Jakarta REST context types are owned by the implementation, so the {@link Context @Context} and
-     * {@link Default @Default} beans are always registered. For the {@link Application} and the Servlet types, the
-     * {@link Default @Default} bean is only registered if no other bean already provides the type.
-     * </p>
+     * Registers producers for the Jakarta Servlet types which are required to be injectable. The
+     * {@link Context @Context} bean is always registered, and the {@link Default @Default} bean only if no other bean
+     * provides the type, as another specification may define the beans for the Servlet types.
      *
      * @param event       the after bean discovery event
      * @param beanManager the bean manager
      */
     public void registerContextProducers(@Observes final AfterBeanDiscovery event, final BeanManager beanManager) {
-        for (Class<?> type : PROXIED_CONTEXT_TYPES) {
-            registerContextTypeProxy(event, type);
-        }
-        event.addBean().addType(Sse.class)
-                .addQualifiers(Any.Literal.INSTANCE, Default.Literal.INSTANCE, ContextLiteral.INSTANCE)
-                .scope(ApplicationScoped.class)
-                .produceWith(instance -> new SseImpl());
-
-        // Register a producer for the application if one was not provided, e.g. no application with a @ApplicationPath
-        // or the application was defined in the web.xml
-        if (beanManager.getBeans(Application.class).isEmpty()) {
-            event.addBean().addType(Application.class)
-                    .addQualifier(Any.Literal.INSTANCE)
-                    .addQualifier(Default.Literal.INSTANCE)
-                    .scope(ApplicationScoped.class)
-                    .produceWith(instance -> new ContextApplication());
-        }
-        // Delegates to the Application of the current request, as the beans are shared by each deployed application
-        event.addBean().addType(Application.class)
-                .addQualifier(Any.Literal.INSTANCE)
-                .addQualifier(ContextLiteral.INSTANCE)
-                .scope(ApplicationScoped.class)
-                .produceWith(instance -> new ContextApplication());
-        for (Class<? extends Application> applicationClass : applications) {
-            registerApplicationProducer(event, applicationClass);
-        }
-
-        // Register producers, if they don't exist, for known servlet types
         registerContextProducer(event, beanManager, HttpServletRequest.class);
         registerContextProducer(event, beanManager, HttpServletResponse.class);
         registerContextProducer(event, beanManager, ServletContext.class);
@@ -267,21 +144,7 @@ public class ResteasyCdiExtension implements Extension {
     }
 
     /**
-     * Clears the types recorded during bean discovery, which are not used once the deployment is validated.
-     *
-     * @param event the after deployment validation event
-     */
-    public void clearDiscoveredTypes(@Observes final AfterDeploymentValidation event) {
-        resourceTypes.clear();
-        providerTypes.clear();
-        applicationTypes.clear();
-        applications.clear();
-    }
-
-    /**
-     * Adds {@link Inject @Inject} to the {@link Context @Context} injection points of resources and records them, so
-     * their scope and whether they are managed by CDI can be decided in
-     * {@link #observeBeanAttributes(ProcessBeanAttributes, BeanManager)}.
+     * Makes a stateless or singleton session bean resource {@link Dependent @Dependent} if it does not declare a scope.
      *
      * @param <T>         type
      * @param event       event
@@ -295,21 +158,15 @@ public class ResteasyCdiExtension implements Extension {
         if (Modifier.isAbstract(javaClass.getModifiers()) || annotatedType.isAnnotationPresent(Decorator.class)) {
             return;
         }
-        // Add @Inject to any @Context injection points. If the type does not end up being a bean, the RESTEasy property
-        // injection still injects them.
-        addInject(event);
         if (isSessionBean(annotatedType)) {
             makeSessionBeanDependent(event, beanManager);
         } else {
             LogMessages.LOGGER.debug(Messages.MESSAGES.discoveredCDIBeanJaxRsResource(javaClass.getCanonicalName()));
-            resourceTypes.add(javaClass);
         }
     }
 
     /**
-     * Adds {@link Inject @Inject} to the {@link Context @Context} injection points of providers and records them, so
-     * their scope and whether they are managed by CDI can be decided in
-     * {@link #observeBeanAttributes(ProcessBeanAttributes, BeanManager)}.
+     * Makes a stateless or singleton session bean provider {@link Dependent @Dependent} if it does not declare a scope.
      *
      * @param <T>         type
      * @param event       event
@@ -323,157 +180,16 @@ public class ResteasyCdiExtension implements Extension {
         if (Modifier.isAbstract(javaClass.getModifiers()) || annotatedType.isAnnotationPresent(Decorator.class)) {
             return;
         }
-        // Add @Inject to any @Context injection points. If the type does not end up being a bean, the RESTEasy property
-        // injection still injects them.
-        addInject(event);
         if (isSessionBean(annotatedType)) {
             makeSessionBeanDependent(event, beanManager);
         } else {
             LogMessages.LOGGER.debug(Messages.MESSAGES.discoveredCDIBeanJaxRsProvider(javaClass.getCanonicalName()));
-            providerTypes.add(javaClass);
         }
     }
 
     /**
-     * Adds {@link Inject @Inject} to the {@link Context @Context} injection points of a discovered type which implements
-     * a provider contract, is not annotated with {@link Provider @Provider} and does not declare a scope. Such a type
-     * is made an {@link ApplicationScoped @ApplicationScoped} provider, or a {@link Singleton @Singleton}
-     * provider if the type cannot be proxied, in {@link #observeBeanAttributes(ProcessBeanAttributes, BeanManager)}.
-     * Providers are application singletons, while such a type would otherwise be {@link Dependent @Dependent}. This can
-     * only happen when the type is discovered without a bean defining annotation, e.g. in a
-     * {@code bean-discovery-mode="all"} archive, and is registered as a provider through
-     * {@link Application#getClasses()} or a {@link jakarta.ws.rs.core.Feature Feature}.
-     * <p>
-     * Only types with a {@link Context @Context} annotation are observed, as other types have no injection points to
-     * change. The scope of all such types is set in
-     * {@link #observeBeanAttributes(ProcessBeanAttributes, BeanManager)}.
-     * </p>
-     *
-     * @param event       the annotated type being processed
-     * @param beanManager the bean manager
-     * @param <T>         the type
-     */
-    public <T> void observeProviderContracts(@WithAnnotations(Context.class) @Observes final ProcessAnnotatedType<T> event,
-            final BeanManager beanManager) {
-        if (isUnannotatedProviderContract(event.getAnnotatedType(), beanManager)) {
-            addInject(event);
-        }
-    }
-
-    /**
-     * Decides the scope of the resources, providers and {@link Application} subclasses recorded when their annotated
-     * type was processed, and whether they are managed by CDI, i.e. added to the bean container. This is only invoked
-     * for beans, so a type which is not a bean, e.g. one with a constructor CDI cannot satisfy, is not added to the bean
-     * container and is created by RESTEasy.
-     * <p>
-     * The {@link Path @Path}, {@link Provider @Provider} and {@link jakarta.ws.rs.ApplicationPath @ApplicationPath}
-     * stereotypes may define the default scopes. The same defaults are set if no scope is defined, e.g. if the
-     * annotations are not stereotypes in the environment or {@code @Path} is only present on methods. In addition:
-     * </p>
-     * <ul>
-     * <li>A resource which does not define a scope is made {@link RequestScoped @RequestScoped}. An unproxyable resource
-     * which does not declare a scope is made {@link Dependent @Dependent}, which does not require a client proxy and is
-     * still created for each request.</li>
-     * <li>A {@link Provider @Provider} which does not define a scope is made {@link ApplicationScoped @ApplicationScoped}.
-     * An unproxyable one which does not declare a scope is made {@link Singleton @Singleton}, which does not require a
-     * client proxy.</li>
-     * <li>A provider without {@link Provider @Provider} which does not declare a scope is made
-     * {@link ApplicationScoped @ApplicationScoped}, or {@link Singleton @Singleton} if it cannot be proxied.</li>
-     * <li>A resource or provider which declares type variables and does not declare a scope is made
-     * {@link Dependent @Dependent}, as CDI requires for a bean whose type contains type variables. RESTEasy still
-     * creates a single instance of such a provider.</li>
-     * <li>An {@link Application} subclass which does not declare a scope, e.g. without {@code @ApplicationPath}, is made
-     * {@link ApplicationScoped @ApplicationScoped}.</li>
-     * </ul>
-     * A warning is logged when the default scope of the {@code @Path} or {@code @Provider} stereotype is overridden, as
-     * the application should declare the scope.
-     *
-     * @param event       the bean attributes being processed
-     * @param beanManager the bean manager
-     * @param <T>         the type
-     */
-    public <T> void observeBeanAttributes(@Observes final ProcessBeanAttributes<T> event, final BeanManager beanManager) {
-        if (!(event.getAnnotated() instanceof AnnotatedType<?> annotatedType)) {
-            return;
-        }
-        final Class<?> javaClass = annotatedType.getJavaClass();
-        final boolean unproxyable = Utils.isUnproxyableClass(javaClass);
-        // A bean whose type declares type variables must be @Dependent
-        final boolean generic = javaClass.getTypeParameters().length > 0;
-        // Stateful session beans are not considered managed by the CDI container, so they are not added to the bean
-        // container. Their scope is still set.
-        final boolean managed = !isStatefulBean(annotatedType);
-        Class<? extends Annotation> scope = event.getBeanAttributes().getScope();
-        if (resourceTypes.contains(javaClass)) {
-            if (!Utils.isScopeDeclared(annotatedType, beanManager, Path.class)) {
-                if (generic) {
-                    if (annotatedType.isAnnotationPresent(Path.class)) {
-                        LogMessages.LOGGER.genericBean(javaClass.getName());
-                    }
-                    scope = Dependent.class;
-                } else if (unproxyable) {
-                    if (annotatedType.isAnnotationPresent(Path.class)) {
-                        LogMessages.LOGGER.unproxyableResource(javaClass.getName());
-                    }
-                    scope = Dependent.class;
-                } else if (!Utils.isScopeDefined(annotatedType, beanManager)) {
-                    // The @Path annotation does not define the default scope, e.g. it is only present on methods
-                    scope = RequestScoped.class;
-                }
-            }
-            // A @Dependent resource has no client proxy, so it does not need to be proxyable
-            if (managed && (scope == Dependent.class || (beanManager.isNormalScope(scope) && !unproxyable))) {
-                beanContainer.add(javaClass);
-            }
-        } else if (providerTypes.contains(javaClass)) {
-            if (!Utils.isScopeDeclared(annotatedType, beanManager, Provider.class)) {
-                if (generic) {
-                    // RESTEasy still creates a single instance of the provider
-                    LogMessages.LOGGER.genericBean(javaClass.getName());
-                    scope = Dependent.class;
-                } else if (unproxyable) {
-                    LogMessages.LOGGER.unproxyableProvider(javaClass.getName());
-                    scope = Singleton.class;
-                } else if (!Utils.isScopeDefined(annotatedType, beanManager)) {
-                    // The @Provider annotation does not define the default scope
-                    scope = ApplicationScoped.class;
-                }
-            }
-            // A provider without a client proxy, e.g. @Singleton, does not need to be proxyable
-            if (managed && (!beanManager.isNormalScope(scope) || !unproxyable)) {
-                beanContainer.add(javaClass);
-            }
-        } else if (isUnannotatedProviderContract(annotatedType, beanManager)) {
-            LogMessages.LOGGER.debug(Messages.MESSAGES.discoveredCDIBeanJaxRsProvider(javaClass.getCanonicalName()));
-            if (generic) {
-                scope = Dependent.class;
-            } else {
-                scope = unproxyable ? Singleton.class : ApplicationScoped.class;
-            }
-            beanContainer.add(javaClass);
-        } else if (applicationTypes.contains(javaClass)) {
-            if (!Utils.isScopeDefined(annotatedType, beanManager)) {
-                scope = ApplicationScoped.class;
-            }
-            if (managed && beanManager.isNormalScope(scope) && !unproxyable) {
-                beanContainer.add(javaClass);
-                @SuppressWarnings("unchecked")
-                final Class<? extends Application> applicationClass = (Class<? extends Application>) javaClass;
-                applications.add(applicationClass);
-            }
-        } else {
-            return;
-        }
-        if (scope != event.getBeanAttributes().getScope()) {
-            event.configureBeanAttributes().scope(scope);
-        }
-    }
-
-    /**
-     * Adds {@link Inject @Inject} to the {@link Context @Context} injection points of {@link Application} subclasses
-     * and records them, so their scope and whether they are managed by CDI can be decided in
-     * {@link #observeBeanAttributes(ProcessBeanAttributes, BeanManager)}. A stateless or singleton session bean is not
-     * recorded, and is made {@link Dependent @Dependent} if it does not declare a scope.
+     * Makes a stateless or singleton session bean {@link Application} subclass {@link Dependent @Dependent} if it does
+     * not declare a scope.
      *
      * @param <T>         type
      * @param event       event
@@ -486,16 +202,8 @@ public class ResteasyCdiExtension implements Extension {
         if (Modifier.isAbstract(applicationClass.getModifiers())) {
             return;
         }
-        // If we're not an interface or decorator, add @Inject to any @Context injection points
-        if (!applicationClass.isInterface()
-                && !annotatedType.isAnnotationPresent(Decorator.class)
-                && !Utils.isUnproxyableClass(applicationClass)) {
-            addInject(event);
-        }
         if (isSessionBean(annotatedType)) {
             makeSessionBeanDependent(event, beanManager);
-        } else {
-            applicationTypes.add(applicationClass);
         }
     }
 
@@ -530,6 +238,102 @@ public class ResteasyCdiExtension implements Extension {
         }
     }
 
+    /**
+     * Records the {@link BeanParam @BeanParam} aggregator types of Jakarta REST resource types, so that
+     * {@link #addBeanParamTypes(AfterTypeDiscovery)} can make the aggregators which are not beans
+     * {@link Dependent @Dependent} beans.
+     *
+     * @param event the annotated type being processed
+     * @param <T>   the type being processed
+     */
+    public <T> void observeParamResources(@WithAnnotations({ Path.class }) @Observes ProcessAnnotatedType<T> event) {
+        final AnnotatedType<T> annotatedType = event.getAnnotatedType();
+        collectBeanParamTypes(annotatedType.getJavaClass());
+    }
+
+    /**
+     * Records the discovered types which may be {@link BeanParam @BeanParam} aggregators, so that
+     * {@link #addBeanParamTypes(AfterTypeDiscovery)} does not add a type which is already a bean. The scope and
+     * stereotype meta-annotations match a type with a bean defining annotation, which may have only
+     * {@link Context @Context} members or none. Any other type without these annotations has nothing for CDI to inject.
+     *
+     * @param event the annotated type being processed
+     * @param <T>   the type being processed
+     */
+    public <T> void observeBeanParamCandidates(@WithAnnotations({ BeanParam.class, CookieParam.class, FormParam.class,
+            HeaderParam.class, MatrixParam.class, PathParam.class, QueryParam.class, Inject.class, Context.class,
+            NormalScope.class, Scope.class, Stereotype.class,
+            org.jboss.resteasy.annotations.jaxrs.CookieParam.class, org.jboss.resteasy.annotations.jaxrs.FormParam.class,
+            org.jboss.resteasy.annotations.jaxrs.HeaderParam.class, org.jboss.resteasy.annotations.jaxrs.MatrixParam.class,
+            org.jboss.resteasy.annotations.jaxrs.PathParam.class,
+            org.jboss.resteasy.annotations.jaxrs.QueryParam.class }) @Observes final ProcessAnnotatedType<T> event) {
+        // Types added by an extension are recorded too, as they are beans as well
+        discoveredTypes.add(event.getAnnotatedType().getJavaClass());
+    }
+
+    /**
+     * Makes each {@link BeanParam @BeanParam} aggregator of a resource which is not a bean a {@link Dependent @Dependent}
+     * bean, and adds {@link Inject @Inject} to its {@code @*Param}-annotated members. CDI then creates the aggregator,
+     * and injects all its members, as for an aggregator which is a bean. An aggregator which declares {@code @Inject}
+     * is not changed, and a warning names its {@code @*Param}-annotated members without {@code @Inject}. An
+     * aggregator which does not declare {@code @Inject} and which CDI cannot create, e.g. one with only constructors
+     * whose parameters cannot all be injected, is left to RESTEasy. One which declares {@code @Inject} is a
+     * deployment error, see {@link #validateBeanParamTypes(AfterDeploymentValidation, BeanManager)}.
+     *
+     * @param event the after type discovery event
+     */
+    public void addBeanParamTypes(@Observes final AfterTypeDiscovery event) {
+        for (Class<?> type : beanParamTypes) {
+            if (!discoveredTypes.contains(type) && hasBeanConstructor(type)) {
+                final AnnotatedTypeConfigurator<?> configurator = event.addAnnotatedType(type,
+                        "%s.%s".formatted(BEAN_PARAM_ID, type.getName()));
+                configurator.add(Dependent.Literal.INSTANCE);
+                if (declaresInject(type)) {
+                    final List<String> members = parameterMembers(type);
+                    if (!members.isEmpty()) {
+                        LogMessages.LOGGER.injectNotAdded(type.getName(), members);
+                    }
+                } else {
+                    addInject(configurator);
+                    addConstructorInject(type, configurator);
+                }
+            }
+        }
+    }
+
+    /**
+     * Logs a warning for each {@link BeanParam @BeanParam} aggregator whose bean has a normal scope. The aggregator is
+     * then a client proxy, whose fields do not hold the parameter values, e.g. when validating a {@code @Valid}
+     * aggregator.
+     * <p>
+     * An aggregator which declares {@link Inject @Inject}, but has neither a constructor without parameters nor a
+     * constructor annotated with {@code @Inject}, cannot be a CDI bean, and is a deployment error.
+     * </p>
+     *
+     * @param event       the after deployment validation event
+     * @param beanManager the bean manager
+     */
+    public void validateBeanParamTypes(@Observes final AfterDeploymentValidation event, final BeanManager beanManager) {
+        for (Class<?> type : beanParamTypes) {
+            if (declaresInject(type) && !hasBeanConstructor(type)) {
+                event.addDeploymentProblem(new DeploymentException(Messages.MESSAGES.noBeanConstructor(type.getName())));
+                continue;
+            }
+            try {
+                final Bean<?> bean = beanManager.resolve(beanManager.getBeans(type));
+                if (bean != null && beanManager.isNormalScope(bean.getScope())) {
+                    LogMessages.LOGGER.normalScopedBeanParam(type.getName(), "@" + bean.getScope().getSimpleName());
+                }
+            } catch (AmbiguousResolutionException ignore) {
+                // The aggregator is obtained through its @BeanParam qualified bean, so another bean of its type is
+                // not an error here
+            }
+        }
+        beanParamTypes.clear();
+        // Cleared here rather than after type discovery, as the types added then are processed afterward
+        discoveredTypes.clear();
+    }
+
     public Map<Class<?>, Type> getSessionBeanInterface() {
         return sessionBeanInterface;
     }
@@ -539,48 +343,6 @@ public class ResteasyCdiExtension implements Extension {
         final AnnotatedType<T> annotatedType = event.getAnnotatedType();
         return new JaxrsInjectionTarget<>(event.getInjectionTarget(), annotatedType.getJavaClass(),
                 cdiInjectedMembers(annotatedType));
-    }
-
-    /**
-     * Checks if the class is a session bean which is a Jakarta REST component. Session beans are created by the
-     * container, but are not in the {@link #beanContainer() bean container}.
-     *
-     * @param type the class to check
-     *
-     * @return {@code true} if the class is a session bean
-     */
-    boolean isSessionBean(final Class<?> type) {
-        return sessionBeans.contains(type);
-    }
-
-    ResteasyBeanContainer beanContainer() {
-        if (resteasyBeanContainer == null) {
-            throw Messages.MESSAGES.unableToResolveBean(ResteasyBeanContainer.class.getName());
-        }
-        return resteasyBeanContainer;
-    }
-
-    /**
-     * Checks if the type is a discovered type which implements a provider contract, is not annotated with
-     * {@link Provider @Provider} and does not declare a scope. See
-     * {@link #observeProviderContracts(ProcessAnnotatedType, BeanManager)}.
-     *
-     * @param annotatedType the annotated type
-     * @param beanManager   the bean manager
-     *
-     * @return {@code true} if the type is an unannotated provider
-     */
-    private boolean isUnannotatedProviderContract(final AnnotatedType<?> annotatedType, final BeanManager beanManager) {
-        final Class<?> javaClass = annotatedType.getJavaClass();
-        // Types annotated with @Provider are handled by observeProviders()
-        return Utils.isProviderContract(javaClass)
-                && !javaClass.isInterface()
-                && !Modifier.isAbstract(javaClass.getModifiers())
-                && !annotatedType.isAnnotationPresent(Provider.class)
-                && !annotatedType.isAnnotationPresent(Decorator.class)
-                && !annotatedType.isAnnotationPresent(Interceptor.class)
-                && !isSessionBean(annotatedType)
-                && !Utils.isScopeDefined(annotatedType, beanManager);
     }
 
     private void addSessionBeanInterface(Bean<?> bean) {
@@ -610,61 +372,92 @@ public class ResteasyCdiExtension implements Extension {
         return false;
     }
 
-    private boolean isStatefulBean(final AnnotatedType<?> annotatedType) {
-        for (Annotation annotation : annotatedType.getAnnotations()) {
-            Class<?> annotationType = annotation.annotationType();
-            if (annotationType.getName().equals(JAKARTA_EJB_STATEFUL)) {
-                return true;
+    /**
+     * Adds {@link Inject @Inject} to {@code @*Param}-annotated fields and setter methods so that CDI injects the
+     * parameter values from the beans {@link ResteasyBuildCompatibleExtension} adds.
+     * <p>
+     * For Jakarta REST annotations ({@code jakarta.ws.rs.*Param}), only {@code @Inject} is added since these
+     * annotations are already registered as CDI qualifiers. For RESTEasy-specific annotations
+     * ({@code org.jboss.resteasy.annotations.jaxrs.*Param}), the corresponding Jakarta REST annotation is also
+     * added, as it is the CDI qualifier.
+     * </p>
+     */
+    private void addInject(final AnnotatedTypeConfigurator<?> configurator) {
+        // Fields
+        for (AnnotatedFieldConfigurator<?> fieldConfig : configurator.fields()) {
+            final AnnotatedField<?> field = fieldConfig.getAnnotated();
+            if (field.isAnnotationPresent(Inject.class)) {
+                continue;
+            }
+            if (ParameterAnnotations.QUALIFIERS.stream().anyMatch(field::isAnnotationPresent)) {
+                fieldConfig.add(InjectLiteral.INSTANCE);
+            } else {
+                final Annotation jakartaEquiv = toJakartaParam(field);
+                if (jakartaEquiv != null) {
+                    fieldConfig.add(InjectLiteral.INSTANCE);
+                    fieldConfig.add(jakartaEquiv);
+                }
             }
         }
-        return false;
+
+        // Setter methods
+        for (AnnotatedMethodConfigurator<?> methodConfig : configurator.methods()) {
+            final AnnotatedMethod<?> method = methodConfig.getAnnotated();
+            if (method.isAnnotationPresent(Inject.class)) {
+                continue;
+            }
+            if (ParameterAnnotations.QUALIFIERS.stream().anyMatch(method::isAnnotationPresent)) {
+                methodConfig.add(InjectLiteral.INSTANCE);
+            } else {
+                final Annotation jakartaEquiv = toJakartaParam(method);
+                if (jakartaEquiv != null) {
+                    methodConfig.add(InjectLiteral.INSTANCE);
+                    methodConfig.add(jakartaEquiv);
+                }
+            }
+        }
     }
 
     /**
-     * Adds {@link Inject @Inject} to {@link Context @Context}-annotated injection points so that CDI can inject
-     * context values. This covers:
-     * <ul>
-     * <li>Fields annotated with {@code @Context}</li>
-     * <li>Setter methods annotated with {@code @Context}</li>
-     * <li>The public constructor with the most parameters, if any of its parameters is annotated with
-     * {@code @Context} and no constructor is already annotated with {@code @Inject}</li>
-     * </ul>
+     * Records the types of the {@link BeanParam @BeanParam} fields, setter methods and method and constructor
+     * parameters of the type and its super types, including those of nested aggregators.
      *
-     * @param pat the annotated type being processed
+     * @param type the resource or aggregator type
      */
-    private void addInject(final ProcessAnnotatedType<?> pat) {
-        // Add @Inject to fields
-        pat.configureAnnotatedType()
-                .filterFields(f -> !f.isAnnotationPresent(Inject.class) && f.isAnnotationPresent(Context.class)
-                        && RequiredContextTypes.isContextType(f.getJavaMember().getType()))
-                .forEach(f -> f.add(InjectLiteral.INSTANCE));
-        // Add @Inject to methods. A method already annotated with @Inject still needs the @Context parameter.
-        pat.configureAnnotatedType()
-                .filterMethods(m -> m.isAnnotationPresent(Context.class)
-                        && isSetter(m.getJavaMember())
-                        && RequiredContextTypes.isContextType(m.getJavaMember().getParameterTypes()[0]))
-                .forEach(m -> {
-                    if (!m.getAnnotated().isAnnotationPresent(Inject.class)) {
-                        m.add(InjectLiteral.INSTANCE);
-                    }
-                    // Qualifiers on an initializer method do not apply to its parameters, so the parameter needs @Context
-                    // to resolve the @Context qualified bean
-                    final var parameter = m.params().get(0);
-                    if (!parameter.getAnnotated().isAnnotationPresent(Context.class)) {
-                        parameter.add(ContextLiteral.INSTANCE);
-                    }
-                });
-        // Add @Inject to the public constructor with the most parameters, the constructor chosen without CDI. CDI allows
-        // only one @Inject constructor, so nothing is added if one is already declared.
-        final var constructors = pat.configureAnnotatedType().constructors();
-        if (constructors.stream().noneMatch(c -> c.getAnnotated().isAnnotationPresent(Inject.class))) {
-            constructors.stream()
-                    .filter(c -> Modifier.isPublic(c.getAnnotated().getJavaMember().getModifiers())
-                            && c.getAnnotated().getParameters().stream()
-                                    .anyMatch(p -> p.isAnnotationPresent(Context.class)
-                                            && RequiredContextTypes.isContextType(p.getJavaParameter().getType())))
-                    .max(Comparator.comparingInt(c -> c.getAnnotated().getParameters().size()))
-                    .ifPresent(c -> c.add(InjectLiteral.INSTANCE));
+    private void collectBeanParamTypes(final Class<?> type) {
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (field.isAnnotationPresent(BeanParam.class)) {
+                    addBeanParamType(field.getType());
+                }
+            }
+            for (Method method : current.getDeclaredMethods()) {
+                if (method.isAnnotationPresent(BeanParam.class) && method.getParameterCount() == 1) {
+                    addBeanParamType(method.getParameterTypes()[0]);
+                }
+                collectBeanParamTypes(method.getParameters());
+            }
+            for (Constructor<?> constructor : current.getDeclaredConstructors()) {
+                collectBeanParamTypes(constructor.getParameters());
+            }
+        }
+    }
+
+    private void collectBeanParamTypes(final Parameter[] parameters) {
+        for (Parameter parameter : parameters) {
+            if (parameter.isAnnotationPresent(BeanParam.class)) {
+                addBeanParamType(parameter.getType());
+            }
+        }
+    }
+
+    private void addBeanParamType(final Class<?> type) {
+        if (type.isInterface() || type.isPrimitive() || type.isArray() || Modifier.isAbstract(type.getModifiers())
+                || (type.getEnclosingClass() != null && !Modifier.isStatic(type.getModifiers()))) {
+            return;
+        }
+        if (beanParamTypes.add(type)) {
+            collectBeanParamTypes(type);
         }
     }
 
@@ -683,15 +476,6 @@ public class ResteasyCdiExtension implements Extension {
                 Provider.class)) {
             event.configureAnnotatedType().add(Dependent.Literal.INSTANCE);
         }
-    }
-
-    private static void registerContextTypeProxy(final AfterBeanDiscovery event, final Class<?> type) {
-        // The proxy resolves the context object on each invocation, so it is valid on any thread processing the
-        // request, e.g. after asynchronous resumption
-        event.addBean().addType(type)
-                .addQualifiers(Any.Literal.INSTANCE, Default.Literal.INSTANCE, ContextLiteral.INSTANCE)
-                .scope(Dependent.class)
-                .produceWith(instance -> ContextTypeInvocationHandler.createProxy(type));
     }
 
     private static void registerContextProducer(final AfterBeanDiscovery event, final BeanManager beanManager,
@@ -723,43 +507,6 @@ public class ResteasyCdiExtension implements Extension {
                 .produceWith(instance -> ResteasyContext.getRequiredContextData(beanType));
     }
 
-    private static void registerApplicationProducer(final AfterBeanDiscovery event,
-            final Class<? extends Application> applicationClass) {
-        event.addBean().addType(applicationClass)
-                .addQualifier(Any.Literal.INSTANCE)
-                .addQualifier(ContextLiteral.INSTANCE)
-                .scope(ApplicationScoped.class)
-                .produceWith(instance -> {
-                    final Application application = ResteasyContext.getRequiredContextData(Application.class);
-                    if (applicationClass.isInstance(application)) {
-                        return applicationClass.cast(application);
-                    }
-                    throw Messages.MESSAGES.applicationTypeNotDeployed(applicationClass.getName(),
-                            application.getClass().getName());
-                });
-    }
-
-    private static ClassLoader getClassLoader() {
-        ClassLoader result = Thread.currentThread().getContextClassLoader();
-        if (result == null) {
-            result = ResteasyCdiExtension.class.getClassLoader();
-        }
-        return result;
-    }
-
-    /**
-     * Checks if the method is a setter RESTEasy would use for property injection. Only these are converted to CDI
-     * initializer methods, so methods RESTEasy did not previously inject do not become definition errors.
-     *
-     * @param method the method to check
-     *
-     * @return {@code true} if the method is a non-static, non-generic, single parameter setter
-     */
-    private static boolean isSetter(final Method method) {
-        return method.getName().startsWith("set") && method.getParameterCount() == 1
-                && !Modifier.isStatic(method.getModifiers()) && method.getTypeParameters().length == 0;
-    }
-
     /**
      * Creates a filter for RESTEasy property injection which returns {@code true} for the members CDI injects. These are
      * the fields and methods annotated with {@link Inject @Inject} on the final annotated type, which includes the
@@ -779,6 +526,165 @@ public class ResteasyCdiExtension implements Extension {
                 .filter(m -> m.isAnnotationPresent(Inject.class))
                 .forEach(m -> members.add(m.getJavaMember()));
         return members::contains;
+    }
+
+    /**
+     * Adds {@link Inject @Inject} to the constructor CDI uses for an aggregator which does not declare an
+     * {@code @Inject} constructor. A public constructor is a candidate when each of its parameters is annotated with
+     * a parameter annotation, such as {@link QueryParam @QueryParam}, or with {@link Context @Context} and has a
+     * context type. The candidate with the most parameters is chosen. Of candidates with the same number of
+     * parameters, the first by the names of its parameter types is chosen, and a warning is logged. A RESTEasy
+     * parameter annotation on a parameter of the chosen constructor gets its Jakarta REST equivalent, which is the CDI
+     * qualifier.
+     *
+     * @param type         the aggregator type
+     * @param configurator the configurator of the aggregator type
+     */
+    private static void addConstructorInject(final Class<?> type, final AnnotatedTypeConfigurator<?> configurator) {
+        final var constructors = configurator.constructors();
+        if (constructors.stream().anyMatch(constructor -> constructor.getAnnotated().isAnnotationPresent(Inject.class))) {
+            return;
+        }
+        AnnotatedConstructorConfigurator<?> chosen = null;
+        List<String> chosenTypes = List.of();
+        boolean ambiguous = false;
+        for (AnnotatedConstructorConfigurator<?> constructor : constructors) {
+            final AnnotatedConstructor<?> annotated = constructor.getAnnotated();
+            final List<? extends AnnotatedParameter<?>> parameters = annotated.getParameters();
+            if (!isInjectableConstructor(annotated.getJavaMember())) {
+                continue;
+            }
+            final List<String> types = parameters.stream()
+                    .map(parameter -> parameter.getJavaParameter().getType().getTypeName())
+                    .toList();
+            if (types.size() > chosenTypes.size()) {
+                chosen = constructor;
+                chosenTypes = types;
+                ambiguous = false;
+            } else if (types.size() == chosenTypes.size()) {
+                ambiguous = true;
+                if (ConstructorOrder.compare(types, chosenTypes) < 0) {
+                    chosen = constructor;
+                    chosenTypes = types;
+                }
+            }
+        }
+        if (chosen == null) {
+            return;
+        }
+        if (ambiguous) {
+            LogMessages.LOGGER.ambiguousConstructors(type.getName(), chosenTypes);
+        }
+        chosen.add(InjectLiteral.INSTANCE);
+        for (AnnotatedParameterConfigurator<?> parameter : chosen.params()) {
+            final Annotation jakartaEquiv = toJakartaParam(parameter.getAnnotated());
+            if (jakartaEquiv != null) {
+                parameter.add(jakartaEquiv);
+            }
+        }
+    }
+
+    /**
+     * Checks if the type declares {@link Inject @Inject} on a constructor, or if the type or a superclass declares it
+     * on a field or method.
+     */
+    private static boolean declaresInject(final Class<?> type) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
+            if (constructor.isAnnotationPresent(Inject.class)) {
+                return true;
+            }
+        }
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (field.isAnnotationPresent(Inject.class)) {
+                    return true;
+                }
+            }
+            for (Method method : current.getDeclaredMethods()) {
+                if (method.isAnnotationPresent(Inject.class)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the names of the {@code @*Param}-annotated fields and methods of the type and its superclasses which are
+     * not annotated with {@link Inject @Inject}.
+     */
+    private static List<String> parameterMembers(final Class<?> type) {
+        final List<String> members = new ArrayList<>();
+        for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (!field.isAnnotationPresent(Inject.class) && isParameterAnnotated(field)) {
+                    members.add(field.getName());
+                }
+            }
+            for (Method method : current.getDeclaredMethods()) {
+                if (!method.isAnnotationPresent(Inject.class) && isParameterAnnotated(method)) {
+                    members.add(method.getName() + "()");
+                }
+            }
+        }
+        return members;
+    }
+
+    private static boolean isParameterAnnotated(final AnnotatedElement element) {
+        return Arrays.stream(element.getAnnotations())
+                .anyMatch(annotation -> ParameterAnnotations.isParameterAnnotation(annotation.annotationType().getName()));
+    }
+
+    /**
+     * Checks if a constructor of an aggregator is a candidate for {@link Inject @Inject}: it is public, and has
+     * parameters which can all be injected.
+     */
+    private static boolean isInjectableConstructor(final Constructor<?> constructor) {
+        return Modifier.isPublic(constructor.getModifiers()) && constructor.getParameterCount() > 0
+                && Arrays.stream(constructor.getParameters()).allMatch(ResteasyCdiExtension::isInjectable);
+    }
+
+    /**
+     * Checks if a constructor parameter of an aggregator can be injected: it is annotated with a parameter
+     * annotation other than {@link BeanParam @BeanParam}, or with {@link Context @Context} and has a context type.
+     */
+    private static boolean isInjectable(final Parameter parameter) {
+        if (parameter.isAnnotationPresent(Context.class)) {
+            return RequiredContextTypes.isContextType(parameter.getType());
+        }
+        return Arrays.stream(parameter.getAnnotations())
+                .map(annotation -> annotation.annotationType().getName())
+                .anyMatch(name -> !name.equals(BeanParam.class.getName())
+                        && ParameterAnnotations.isParameterAnnotation(name));
+    }
+
+    /**
+     * Checks if CDI can create the type: it has a constructor without parameters, one annotated with
+     * {@link Inject @Inject}, or, unless the type declares {@code @Inject}, one whose parameters can all be
+     * injected.
+     */
+    private static boolean hasBeanConstructor(final Class<?> type) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
+            if (constructor.getParameterCount() == 0 || constructor.isAnnotationPresent(Inject.class)
+                    || (isInjectableConstructor(constructor) && !declaresInject(type))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * If the annotated element has a RESTEasy-specific {@code @*Param} annotation, returns the corresponding
+     * Jakarta REST annotation literal with the same value. Returns {@code null} if no RESTEasy annotation is present.
+     */
+    private static Annotation toJakartaParam(final Annotated annotated) {
+        for (Annotation annotation : annotated.getAnnotations()) {
+            final Annotation equivalent = ParameterAnnotations.jakartaEquivalent(annotation);
+            if (equivalent != null) {
+                return equivalent;
+            }
+        }
+        return null;
     }
 
 }

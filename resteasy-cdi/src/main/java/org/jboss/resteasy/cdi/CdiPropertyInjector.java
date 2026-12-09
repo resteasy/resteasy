@@ -25,24 +25,30 @@ public class CdiPropertyInjector implements PropertyInjector {
 
     private final PropertyInjector delegate;
     private final Class<?> clazz;
-    private boolean injectorEnabled = true;
+    private final boolean injectorEnabled;
 
     public CdiPropertyInjector(final PropertyInjector delegate, final Class<?> clazz,
             final Map<Class<?>, Type> sessionBeanInterface, final BeanManager manager) {
+        this(delegate, clazz, sessionBeanInterface,
+                BeanManagerSupport.resolveRequiredSingleton(manager, ResteasyBeanContainer.class),
+                BeanManagerSupport.resolveRequiredSingleton(manager, SessionBeans.class));
+    }
+
+    CdiPropertyInjector(final PropertyInjector delegate, final Class<?> clazz, final ResteasyBeanContainer beanContainer,
+            final SessionBeans sessionBeans) {
+        this(delegate, clazz, sessionBeans.interfaces(), beanContainer, sessionBeans);
+    }
+
+    private CdiPropertyInjector(final PropertyInjector delegate, final Class<?> clazz,
+            final Map<Class<?>, Type> sessionBeanInterface, final ResteasyBeanContainer beanContainer,
+            final SessionBeans sessionBeans) {
         this.delegate = delegate;
         this.clazz = clazz;
-
-        if (sessionBeanInterface.containsKey(clazz)) {
-            injectorEnabled = false;
-        }
         // Instances created by the container are injected by the JaxrsInjectionTarget. The bean container excludes the
         // classes of Application.getSingletons() instances, which are created by the application and injected here.
         // Session beans are not in the bean container.
-        final ResteasyCdiExtension extension = manager.getExtension(ResteasyCdiExtension.class);
-        if (Utils.isJaxrsComponent(clazz)
-                && (extension.beanContainer().contains(clazz) || extension.isSessionBean(clazz))) {
-            injectorEnabled = false;
-        }
+        this.injectorEnabled = !sessionBeanInterface.containsKey(clazz)
+                && !(Utils.isJaxrsComponent(clazz) && (beanContainer.contains(clazz) || sessionBeans.contains(clazz)));
     }
 
     @Override

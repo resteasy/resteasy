@@ -1,12 +1,12 @@
 package org.jboss.resteasy.cdi;
 
 import java.lang.reflect.Type;
+import java.util.Map;
 
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.ws.rs.WebApplicationException;
-import jakarta.ws.rs.ext.Provider;
 
 import org.jboss.resteasy.cdi.i18n.LogMessages;
 import org.jboss.resteasy.cdi.i18n.Messages;
@@ -15,6 +15,7 @@ import org.jboss.resteasy.spi.ConstructorInjector;
 import org.jboss.resteasy.spi.Failure;
 import org.jboss.resteasy.spi.HttpRequest;
 import org.jboss.resteasy.spi.HttpResponse;
+import org.jboss.resteasy.spi.ResteasyProviderFactory;
 
 /**
  * This ConstructorInjector implementation uses CDI's BeanManager to obtain
@@ -26,10 +27,25 @@ import org.jboss.resteasy.spi.HttpResponse;
 public class CdiConstructorInjector implements ConstructorInjector {
     private final BeanManager manager;
     private final Type type;
+    private final ResteasyProviderFactory providerFactory;
+    private final Map<Type, BeanReference> instances;
 
-    public CdiConstructorInjector(final Type type, final BeanManager manager) {
+    /**
+     * Creates an injector which obtains the instances of the type from CDI.
+     *
+     * @param type            the type of the bean
+     * @param manager         the bean manager
+     * @param providerFactory the factory which closes the {@link Dependent @Dependent} instance created without a
+     *                        request
+     * @param instances       the {@link Dependent @Dependent} instances created without a request, shared by the
+     *                        injectors of the deployment so each type has one instance
+     */
+    CdiConstructorInjector(final Type type, final BeanManager manager, final ResteasyProviderFactory providerFactory,
+            final Map<Type, BeanReference> instances) {
         this.type = type;
         this.manager = manager;
+        this.providerFactory = providerFactory;
+        this.instances = instances;
     }
 
     @Override
@@ -61,32 +77,35 @@ public class CdiConstructorInjector implements ConstructorInjector {
 
         // Ambiguous dependency may occur if a resource has subclasses, which findBean() excludes
         final Bean<?> bean = BeanManagerSupport.findBean(manager, type);
-        if (request == null) {
-            warnIfDependentProvider(bean);
+        // Only a provider is created once for each of its contracts. Other types created without a request, e.g. a
+        // StringParameterUnmarshaller for each parameter, need their own instance.
+        if (request == null && bean != null && bean.getScope() == Dependent.class && type instanceof Class<?> clazz
+                && Utils.isProviderContract(clazz)) {
+            return dependentInstance(bean);
         }
         return BeanManagerSupport.resolveBean(request, manager, type, bean);
     }
 
     /**
-     * Logs a warning if the bean of a provider is {@code @Dependent}. An instance created without a request is
-     * long-lived, e.g. a provider. A {@link Provider @Provider} class explicitly declared {@code @Dependent} already
-     * fails the deployment, see {@link ResteasyCdiExtension#validateProviderScope}. Other providers, e.g. those
-     * without {@code @Provider} or with a producer or synthetic bean, are only known once they are registered.
-     * <p>
-     * The class being constructed is checked rather than {@link Bean#getBeanClass()}, which is not the provider class
-     * for a producer or synthetic bean. A discovered provider class without a scope is not {@code @Dependent}, as the
-     * {@link ResteasyCdiExtension} assigns its scope.
-     * </p>
-     *
-     * @param bean the bean being created
+     * Returns the one instance of a {@link Dependent @Dependent} provider created without a request. The provider
+     * factory creates a provider once for each of its contracts, and destroys the instance when it is closed.
      */
-    private void warnIfDependentProvider(final Bean<?> bean) {
-        if (bean == null || bean.getScope() != Dependent.class || !(type instanceof Class<?> providerClass)) {
-            return;
+    private Object dependentInstance(final Bean<?> bean) {
+        final BeanReference existing = instances.get(type);
+        if (existing != null) {
+            return existing.instance();
         }
-        // A provider whose class declares type variables must be @Dependent
-        if (providerClass.getTypeParameters().length == 0 && Utils.isProviderContract(providerClass)) {
-            LogMessages.LOGGER.dependentProvider(providerClass.getName());
+        // Not computeIfAbsent(), as creating the instance may create another instance of the deployment
+        final BeanReference created = BeanManagerSupport.createReference(manager, type, bean);
+        final BeanReference previous = instances.putIfAbsent(type, created);
+        if (previous != null) {
+            created.close();
+            return previous.instance();
         }
+        providerFactory.addCloseable(() -> {
+            instances.remove(type, created);
+            created.close();
+        });
+        return created.instance();
     }
 }

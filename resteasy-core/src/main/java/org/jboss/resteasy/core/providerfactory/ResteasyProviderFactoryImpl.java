@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Function;
 
 import jakarta.ws.rs.ConstrainedTo;
@@ -145,6 +147,9 @@ public class ResteasyProviderFactoryImpl extends ResteasyProviderFactory
     protected StatisticsControllerImpl statisticsController = new StatisticsControllerImpl();
 
     private final boolean defaultExceptionManagerEnabled;
+    // A copy shares the list of the factory it was copied from, which closes the objects
+    private final Deque<AutoCloseable> closeables;
+    private final boolean ownsCloseables;
     private ThreadContexts threadContexts;
 
     public ResteasyProviderFactoryImpl() {
@@ -161,6 +166,8 @@ public class ResteasyProviderFactoryImpl extends ResteasyProviderFactory
         // subclasses and delegates to this class.
         initialize();
         this.defaultExceptionManagerEnabled = defaultExceptionManagerEnabled;
+        this.closeables = new ConcurrentLinkedDeque<>();
+        this.ownsCloseables = true;
     }
 
     /**
@@ -177,6 +184,8 @@ public class ResteasyProviderFactoryImpl extends ResteasyProviderFactory
         // don't know when client will be made shareable so just do it here
         lockSnapshots();
         this.defaultExceptionManagerEnabled = Options.ENABLE_DEFAULT_EXCEPTION_MAPPER.getValue();
+        this.closeables = new ConcurrentLinkedDeque<>();
+        this.ownsCloseables = true;
     }
 
     /**
@@ -205,6 +214,8 @@ public class ResteasyProviderFactoryImpl extends ResteasyProviderFactory
             initializeCommon(parentImpl, false, true);
         }
         this.defaultExceptionManagerEnabled = Options.ENABLE_DEFAULT_EXCEPTION_MAPPER.getValue();
+        this.closeables = ((ResteasyProviderFactoryImpl) parent).closeables;
+        this.ownsCloseables = false;
     }
 
     protected void registerBuiltin() {
@@ -1639,6 +1650,26 @@ public class ResteasyProviderFactoryImpl extends ResteasyProviderFactory
     @Override
     public ThreadContexts getThreadContexts() {
         return threadContexts == null ? (threadContexts = new ThreadContexts()) : threadContexts;
+    }
+
+    @Override
+    public void addCloseable(final AutoCloseable closeable) {
+        closeables.addFirst(Objects.requireNonNull(closeable, "closeable"));
+    }
+
+    @Override
+    public void close() {
+        if (!ownsCloseables) {
+            return;
+        }
+        AutoCloseable closeable;
+        while ((closeable = closeables.pollFirst()) != null) {
+            try {
+                closeable.close();
+            } catch (Exception e) {
+                LogMessages.LOGGER.failedToClose(e, closeable);
+            }
+        }
     }
 
     @Override
