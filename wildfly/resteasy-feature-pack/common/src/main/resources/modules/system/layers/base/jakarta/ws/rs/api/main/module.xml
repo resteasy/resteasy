@@ -19,6 +19,11 @@
     ~ limitations under the License.
 -->
 
+<!--
+    This file is only defined because wildfly-ee-galleon-pack does not yet carry the Jakarta REST 5.0 CDI
+    dependencies. WildFly Preview already does. Delete it once they reach wildfly-ee-galleon-pack, and reconcile
+    the optional="true" below at that point: Preview declares org.jboss.resteasy.resteasy-cdi as mandatory.
+-->
 <module xmlns="urn:jboss:module:1.9" name="jakarta.ws.rs.api">
 
     <resources>

@@ -166,6 +166,11 @@ Using Maven to provision WildFly you can simply use the RESTEasy Channel Manifes
 IMPORTANT: Please note for versions 6.2.15.Final and 7.0.1.Final the `groupId` for the channel has changed from
 `dev.resteasy.channels` to `org.jboss.resteasy.channels`.
 
+IMPORTANT: The RESTEasy channel is required, not optional. The feature pack defines only the modules whose content
+differs from the ones WildFly ships; every other module is inherited from `wildfly-ee-galleon-pack` and takes its
+artifact versions from that feature pack. Provisioning without the `resteasy-{channel-stream-version}` manifest
+therefore installs WildFly's RESTEasy rather than this one, and does so without any error or warning.
+
 === Deploying a RESTEasy application to WildFly
 
 RESTEasy is bundled with WildFly and completely integrated as per the requirements of Jakarta EE. A {spec-name}
