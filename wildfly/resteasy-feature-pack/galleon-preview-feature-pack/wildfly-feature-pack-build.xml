@@ -17,9 +17,9 @@
   ~ See the License for the specific language governing permissions and
   ~ limitations under the License.
   -->
-<build xmlns="urn:wildfly:feature-pack-build:3.3" producer="org.jboss.resteasy:galleon-preview-feature-pack">
+<build xmlns="urn:wildfly:feature-pack-build:3.5" producer="org.jboss.resteasy:galleon-preview-feature-pack">
     <dependencies>
-        <dependency group-id="org.wildfly" artifact-id="wildfly-preview-feature-pack" translate-to-fpl="true">
+        <dependency group-id="org.wildfly" artifact-id="wildfly-preview-feature-pack" allowedFamily="wildfly:jakarta-ee-11">
             <name>org.wildfly:wildfly-preview-feature-pack</name>
             <packages inherit="true">
                 <!-- Exclude modules no longer provided by RESTEasy -->
