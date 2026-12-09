@@ -65,7 +65,7 @@ public class CdiInjectorFactory implements InjectorFactory {
     public ValueInjector createParameterExtractor(Parameter parameter, ResteasyProviderFactory providerFactory) {
         if (parameter.getParamType() == Parameter.ParamType.CONTEXT && parameter.isContextType()
                 && beanContainer.contains(parameter.getResourceClass().getClazz())) {
-            final Bean<?> bean = manager.resolve(manager.getBeans(parameter.getType(), ContextLiteral.INSTANCE));
+            final Bean<?> bean = manager.resolve(manager.getBeans(parameter.getType(), Context.Literal.INSTANCE));
             if (bean == null) {
                 throw Messages.MESSAGES.unableToResolveBeanType(parameter.getType().getName(), Context.class.getName());
             }
