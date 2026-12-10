@@ -697,6 +697,10 @@ public class ClientInvocation implements Invocation {
         final ClientRequestContextImpl requestContext = new ClientRequestContextImpl(this);
         // Created before the engine future, so a cancel of the result can be passed to the engine future
         final CompletableFuture<T> result = new CompletableFuture<>();
+        // Capture the thread contexts once, on the calling thread. The request and the response are processed with the
+        // same captured contexts, even though the engine executes the response processing from its own thread.
+        final ExecutorService executor = ContextualExecutors.snapshot(asyncInvocationExecutor(),
+                configuration.getThreadContexts());
         // The aborted result is wrapped in a future, because the extracted value itself may be null. A null future
         // means the request was not aborted.
         CompletableFuture.supplyAsync(() -> {
@@ -709,7 +713,7 @@ public class ClientInvocation implements Invocation {
                 }
             }
             return null;
-        }, asyncInvocationExecutor())
+        }, executor)
                 .thenCompose(aborted -> {
                     if (aborted != null) {
                         return aborted;
@@ -736,7 +740,7 @@ public class ClientInvocation implements Invocation {
                     };
                     try (CloseableContext ctx = pushProvidersContext()) {
                         final CompletableFuture<T> future = ((AsyncClientHttpEngine) client.httpEngine())
-                                .submit(ClientInvocation.this, buffered, wrapped, asyncInvocationExecutor());
+                                .submit(ClientInvocation.this, buffered, wrapped, executor);
                         CompletableFutures.cancelWith(result, future);
                         return future;
                     }

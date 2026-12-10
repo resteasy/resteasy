@@ -21,6 +21,7 @@ import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
+import org.jboss.resteasy.client.exception.WebApplicationExceptionWrapper;
 import org.jboss.resteasy.client.jaxrs.internal.ClientResponse;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -83,7 +84,10 @@ class InvocationCallbackTest {
         // The future completes after the callback stage, including any close of the response
         Assertions.assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
         final WebApplicationException error = Assertions.assertInstanceOf(WebApplicationException.class, received.get());
-        final ClientResponse response = Assertions.assertInstanceOf(ClientResponse.class, error.getResponse());
+        // We need to unwrap the exception here so we can get the ClientResponse. Otherwise, we get a rebuilt sanitized
+        // response.
+        final ClientResponse response = Assertions.assertInstanceOf(ClientResponse.class,
+                WebApplicationExceptionWrapper.unwrap(error).getResponse());
         Assertions.assertTrue(response.isClosed(),
                 "The response passed to InvocationCallback.failed() was not closed");
     }

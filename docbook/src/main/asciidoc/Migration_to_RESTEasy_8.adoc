@@ -292,8 +292,16 @@ requests your application sends at the same time, or use another engine.
 * RESTEasy closes the `Response` passed to `InvocationCallback.completed(...)` or `failed(...)` after the method
 returns, with every engine. Read the entity inside the callback. `failed(...)` receives the exception itself, not a
 `CompletionException`.
-* An asynchronous request uses the client executor before the request is sent and again when the response arrives. Do
-not block a thread of the client executor while you wait for an asynchronous result, see <<_java_http_client_engine>>.
+* An asynchronous request runs as two tasks on the client executor. The first task runs the request filters before the
+request is sent. The second task runs the response filters, the `MessageBodyReader` and the `InvocationCallback` when
+the response arrives. The two tasks can run on different threads:
+** A `ThreadLocal` set in a `ClientRequestFilter` is not visible in a `ClientResponseFilter`. Use
+`ClientRequestContext.setProperty(...)` to pass data from the request filter to the response filter.
+** RESTEasy captures each `ThreadContext` once, on the thread that sends the request, then pushes and resets it once for
+each task. If your `ThreadContext` starts something in `push()` and ends it in `reset()`, it does so twice for each
+request.
+** Do not block a thread of the client executor while you wait for an asynchronous result, see
+<<_java_http_client_engine>>.
 * If a thread is interrupted while it sends a synchronous request, the request fails with a `ProcessingException` whose
 cause is an `InterruptedException`, and the interrupt status of the thread is set. The Apache HTTP Client 4 engine
 ignored the interrupt and completed the request. Code that interrupts a thread to stop it, for example
