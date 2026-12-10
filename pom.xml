@@ -145,8 +145,7 @@
         <skipFormatting>false</skipFormatting>
 
         <!-- Test options -->
-        <!-- TODO (RESTEASY-1694) temporary until the resteasy-client module.xml depends on java.net.http -->
-        <additionalJvmArgs>-Djava.io.tmpdir=${project.build.directory} -Djboss.modules.system.pkgs=java.net.http</additionalJvmArgs>
+        <additionalJvmArgs>-Djava.io.tmpdir=${project.build.directory}</additionalJvmArgs>
         <wildfly.system.properties />
 
         <!-- maven-release-plugin configuration -->
@@ -552,8 +551,7 @@
             </activation>
             <properties>
                 <surefire.system.args>-Xms512m -Xmx512m -Djdk.io.File.enableADS=true</surefire.system.args>
-                <!-- TODO (RESTEASY-1694) temporary until the resteasy-client module.xml depends on java.net.http -->
-                <additionalJvmArgs>-Djdk.io.File.enableADS=true -Djava.io.tmpdir=${project.build.directory} -Djboss.modules.system.pkgs=java.net.http</additionalJvmArgs>
+                <additionalJvmArgs>-Djdk.io.File.enableADS=true -Djava.io.tmpdir=${project.build.directory}</additionalJvmArgs>
             </properties>
         </profile>
         <profile>

@@ -487,7 +487,7 @@ public class ResteasyBuildCompatibleExtension implements BuildCompatibleExtensio
             components.addBean(Object.class)
                     .type(type)
                     .qualifier(Default.Literal.INSTANCE)
-                    .qualifier(ContextLiteral.INSTANCE)
+                    .qualifier(Context.Literal.INSTANCE)
                     .scope(Dependent.class)
                     .withParam(ContextTypeCreator.TYPE, type)
                     .createWith(ContextTypeCreator.class);
@@ -495,14 +495,14 @@ public class ResteasyBuildCompatibleExtension implements BuildCompatibleExtensio
         components.addBean(SseImpl.class)
                 .type(Sse.class)
                 .qualifier(Default.Literal.INSTANCE)
-                .qualifier(ContextLiteral.INSTANCE)
+                .qualifier(Context.Literal.INSTANCE)
                 .scope(ApplicationScoped.class)
                 .createWith(SseCreator.class);
 
         // Delegates to the Application of the current request, as the beans are shared by each deployed application
         components.addBean(ContextApplication.class)
                 .type(Application.class)
-                .qualifier(ContextLiteral.INSTANCE)
+                .qualifier(Context.Literal.INSTANCE)
                 .scope(ApplicationScoped.class)
                 .createWith(ApplicationCreator.class);
         if (!defaultApplication) {
@@ -515,7 +515,7 @@ public class ResteasyBuildCompatibleExtension implements BuildCompatibleExtensio
         for (ClassInfo type : applications) {
             components.addBean(Application.class)
                     .type(type)
-                    .qualifier(ContextLiteral.INSTANCE)
+                    .qualifier(Context.Literal.INSTANCE)
                     .scope(ApplicationScoped.class)
                     .withParam(ApplicationTypeCreator.TYPE, type)
                     .createWith(ApplicationTypeCreator.class);

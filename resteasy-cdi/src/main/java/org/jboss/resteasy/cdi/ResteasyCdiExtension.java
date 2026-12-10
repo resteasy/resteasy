@@ -491,7 +491,7 @@ public class ResteasyCdiExtension implements Extension {
         // Register a synthetic producer for the @Context CDI qualifier
         event.addBean().addType(beanType)
                 .addQualifier(Any.Literal.INSTANCE)
-                .addQualifier(ContextLiteral.INSTANCE)
+                .addQualifier(Context.Literal.INSTANCE)
                 .scope(scope)
                 .produceWith(instance -> ResteasyContext.getRequiredContextData(beanType));
     }

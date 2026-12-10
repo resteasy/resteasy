@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import jakarta.enterprise.util.AnnotationLiteral;
 import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.CookieParam;
 import jakarta.ws.rs.FormParam;
@@ -97,107 +96,23 @@ final class ParameterAnnotations {
      */
     static Annotation jakartaEquivalent(final Annotation annotation) {
         if (annotation instanceof org.jboss.resteasy.annotations.jaxrs.CookieParam cookie) {
-            return new CookieParamLiteral(cookie.value());
+            return CookieParam.Literal.of(cookie.value());
         }
         if (annotation instanceof org.jboss.resteasy.annotations.jaxrs.FormParam form) {
-            return new FormParamLiteral(form.value());
+            return FormParam.Literal.of(form.value());
         }
         if (annotation instanceof org.jboss.resteasy.annotations.jaxrs.HeaderParam header) {
-            return new HeaderParamLiteral(header.value());
+            return HeaderParam.Literal.of(header.value());
         }
         if (annotation instanceof org.jboss.resteasy.annotations.jaxrs.MatrixParam matrix) {
-            return new MatrixParamLiteral(matrix.value());
+            return MatrixParam.Literal.of(matrix.value());
         }
         if (annotation instanceof org.jboss.resteasy.annotations.jaxrs.PathParam path) {
-            return new PathParamLiteral(path.value());
+            return PathParam.Literal.of(path.value());
         }
         if (annotation instanceof org.jboss.resteasy.annotations.jaxrs.QueryParam query) {
-            return new QueryParamLiteral(query.value());
+            return QueryParam.Literal.of(query.value());
         }
         return null;
-    }
-
-    @SuppressWarnings("ClassExplicitlyAnnotation")
-    private static class CookieParamLiteral extends AnnotationLiteral<CookieParam> implements CookieParam {
-        private final String value;
-
-        private CookieParamLiteral(final String value) {
-            this.value = value;
-        }
-
-        @Override
-        public String value() {
-            return value;
-        }
-    }
-
-    @SuppressWarnings("ClassExplicitlyAnnotation")
-    private static class FormParamLiteral extends AnnotationLiteral<FormParam> implements FormParam {
-        private final String value;
-
-        private FormParamLiteral(final String value) {
-            this.value = value;
-        }
-
-        @Override
-        public String value() {
-            return value;
-        }
-    }
-
-    @SuppressWarnings("ClassExplicitlyAnnotation")
-    private static class HeaderParamLiteral extends AnnotationLiteral<HeaderParam> implements HeaderParam {
-        private final String value;
-
-        private HeaderParamLiteral(final String value) {
-            this.value = value;
-        }
-
-        @Override
-        public String value() {
-            return value;
-        }
-    }
-
-    @SuppressWarnings("ClassExplicitlyAnnotation")
-    private static class MatrixParamLiteral extends AnnotationLiteral<MatrixParam> implements MatrixParam {
-        private final String value;
-
-        private MatrixParamLiteral(final String value) {
-            this.value = value;
-        }
-
-        @Override
-        public String value() {
-            return value;
-        }
-    }
-
-    @SuppressWarnings("ClassExplicitlyAnnotation")
-    private static class PathParamLiteral extends AnnotationLiteral<PathParam> implements PathParam {
-        private final String value;
-
-        private PathParamLiteral(final String value) {
-            this.value = value;
-        }
-
-        @Override
-        public String value() {
-            return value;
-        }
-    }
-
-    @SuppressWarnings("ClassExplicitlyAnnotation")
-    private static class QueryParamLiteral extends AnnotationLiteral<QueryParam> implements QueryParam {
-        private final String value;
-
-        private QueryParamLiteral(final String value) {
-            this.value = value;
-        }
-
-        @Override
-        public String value() {
-            return value;
-        }
     }
 }

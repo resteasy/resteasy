@@ -19,6 +19,11 @@
     ~ limitations under the License.
 -->
 
+<!--
+    This file is only defined because wildfly-ee-galleon-pack does not yet declare java.net.http on this module.
+    WildFly Preview already does, and this file is otherwise identical to the one in preview/galleon-local.
+    Delete it once java.net.http reaches wildfly-ee-galleon-pack.
+-->
 <module xmlns="urn:jboss:module:1.9" name="org.jboss.resteasy.resteasy-client">
 
     <properties>
@@ -32,8 +37,10 @@
     <dependencies>
         <module name="java.logging" />
         <module name="java.management" />
+        <!-- The default HTTP client engine is the Java HTTP Client -->
         <module name="java.net.http" />
         <module name="jakarta.ws.rs.api" />
+        <!-- Currently still used for the old HTTP client engine -->
         <module name="org.apache.commons.codec" />
         <module name="org.apache.httpcomponents" />
         <module name="org.jboss.logging" />
