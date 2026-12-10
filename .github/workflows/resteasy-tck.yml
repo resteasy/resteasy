@@ -67,6 +67,10 @@ jobs:
           repository: resteasy/resteasy-tck-runner
           ref: main
           path: resteasy-tck-runner
+        # Temporarily use WildFly the latest upstream until we have a release of WildFly which makes the REST annotations
+        # CDI stereotypes
+      - uses: wildfly-extras/wildfly-nightly-download@v2
+        id: wildfly-nightly
       - name: Set up JDKs
         uses: actions/setup-java@v6
         with:
@@ -88,12 +92,12 @@ jobs:
         run:  |
           echo "RESTEASY_VERSION=${{ steps.resteasy-build.outputs.RESTEASY_VERSION }}"
           cd resteasy-tck-runner
-          mvn ${{ env.MVN_ARGS }} clean verify -Dtck.log.debug=true -Dresteasy.channel.manifest.artifactId=resteasy-8.0 -Dversion.org.jboss.resteasy="${{ steps.resteasy-build.outputs.RESTEASY_VERSION }}"
+          mvn ${{ env.MVN_ARGS }} clean verify -Dtck.log.debug=true -Dresteasy.channel.manifest.artifactId=resteasy-8.0 -Dversion.org.jboss.resteasy="${{ steps.resteasy-build.outputs.RESTEASY_VERSION }}" -Dversion.org.wildfly=${{steps.wildfly-nightly.outputs.wildfly-version}}
       - name: Run the Jakarta REST TCK - Java 21
         run:  |
           echo "RESTEASY_VERSION=${{ steps.resteasy-build.outputs.RESTEASY_VERSION }}"
           cd resteasy-tck-runner/resteasy-tck-adapter
-          mvn ${{ env.MVN_ARGS }} verify -Dtck.log.debug=true -Dresteasy.channel.manifest.artifactId=resteasy-8.0 -Dversion.org.jboss.resteasy="${{ steps.resteasy-build.outputs.RESTEASY_VERSION }}" -Djvm="${{env.JAVA_HOME_21_X64}}/bin/java"
+          mvn ${{ env.MVN_ARGS }} verify -Dtck.log.debug=true -Dresteasy.channel.manifest.artifactId=resteasy-8.0 -Dversion.org.jboss.resteasy="${{ steps.resteasy-build.outputs.RESTEASY_VERSION }}" -Dversion.org.wildfly=${{steps.wildfly-nightly.outputs.wildfly-version}} -Djvm="${{env.JAVA_HOME_21_X64}}/bin/java"
       - name: Upload test logs for failed run
         uses: actions/upload-artifact@v7
         if: failure()
