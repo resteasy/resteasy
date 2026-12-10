@@ -43,6 +43,7 @@ import javax.net.ssl.SSLContext;
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.client.InvocationCallback;
+import jakarta.ws.rs.client.ResponseProcessingException;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
 
@@ -478,8 +479,11 @@ class JavaClientHttpEngine implements ClientHttpEngine, AsyncClientHttpEngine {
             value = extraction.call();
         } catch (Throwable t) {
             // No value is returned, so the caller cannot close the response. A response filter that throws, for
-            // example, leaves the body open.
-            closeBody(response);
+            // example, leaves the body open. The body is not closed for a ResponseProcessingException without a
+            // response, because the code which threw it holds the response and may read it after the invocation fails.
+            if (!(t instanceof ResponseProcessingException rpe) || rpe.getResponse() != null) {
+                closeBody(response);
+            }
             result.completeExceptionally(t);
             return;
         }

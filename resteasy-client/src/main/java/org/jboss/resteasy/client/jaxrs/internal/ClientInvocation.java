@@ -729,10 +729,15 @@ public class ClientInvocation implements Invocation {
                             try {
                                 return extractor.extractResult(filterResponse(requestContext, response));
                             } catch (ResponseProcessingException e) {
-                                try {
-                                    response.close();
-                                } catch (Exception closeError) {
-                                    e.addSuppressed(closeError);
+                                // Like invoke(), only the response the exception carries is closed. An exception
+                                // without a response leaves it to whoever threw it, such as a filter which reads
+                                // the entity after the invocation fails.
+                                if (e.getResponse() != null) {
+                                    try {
+                                        e.getResponse().close();
+                                    } catch (Exception closeError) {
+                                        e.addSuppressed(closeError);
+                                    }
                                 }
                                 throw e;
                             }
