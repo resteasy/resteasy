@@ -22,6 +22,8 @@ package org.jboss.resteasy.concurrent;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.SequencedMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -510,6 +512,53 @@ public class ContextualExecutors {
     }
 
     /**
+     * Captures the thread contexts on the current thread and returns an executor which pushes the captured contexts
+     * for each task it executes.
+     * <p>
+     * The contexts are captured once, when this method is invoked, not when a task is executed. Use this when the
+     * tasks are executed from a thread which does not have the context to propagate, for example a thread which
+     * completes an I/O operation.
+     * </p>
+     * <p>
+     * Tasks run one at a time, in the order they are executed, and a task starts only after the previous task has
+     * reset the contexts. The tasks may run on different threads of the delegate. If the delegate is a
+     * {@link ContextualExecutorService}, the executor it wraps runs the tasks, so the contexts are not captured again.
+     * </p>
+     * <p>
+     * If {@code delegate} is an executor returned from this method, it is returned as is, and {@code threadContexts}
+     * is not used, because that executor captured its contexts when it was created.
+     * </p>
+     * <p>
+     * If the delegate rejects a task, that task does not run, but the tasks queued behind it do. The thread whose call
+     * to {@code execute} was rejected runs them before it throws the rejection. A task which throws does not stop the
+     * tasks queued behind it.
+     * </p>
+     * <p>
+     * The returned executor cannot be shut down. {@code shutdown()} and {@code shutdownNow()} do nothing,
+     * {@code isShutdown()} and {@code isTerminated()} return {@code false}, and {@code awaitTermination} returns
+     * {@code false} without waiting. The delegate is not shut down.
+     * </p>
+     *
+     * @param delegate       the executor which runs the tasks, for example {@code Runnable::run} to run each task on
+     *                       the thread which executes it
+     * @param threadContexts the thread contexts to capture
+     *
+     * @return an executor which pushes the captured contexts for each task
+     *
+     * @since 8.0
+     */
+    public static ExecutorService snapshot(final Executor delegate, final ThreadContexts threadContexts) {
+        Objects.requireNonNull(delegate, "delegate");
+        Objects.requireNonNull(threadContexts, "threadContexts");
+        if (delegate instanceof SnapshotExecutorService snapshotExecutorService) {
+            return snapshotExecutorService;
+        }
+        final Executor executor = delegate instanceof ContextualExecutorService contextual ? contextual.getDelegate()
+                : delegate;
+        return new SnapshotExecutorService(executor, getContexts(threadContexts));
+    }
+
+    /**
      * Creates a new {@linkplain Runnable runnable} which sets up the current context before the runnable is executed.
      * Finally, resetting the context.
      *
@@ -595,28 +644,32 @@ public class ContextualExecutors {
                 .collect(Collectors.toList());
     }
 
-    private static Runnable runnable(final Map<ThreadContext<Object>, Object> contexts, final Runnable task) {
+    static Runnable runnable(final Map<ThreadContext<Object>, Object> contexts, final Runnable task) {
         return () -> {
+            final SequencedMap<ThreadContext<Object>, Object> pushed = new LinkedHashMap<>();
             try {
                 for (Map.Entry<ThreadContext<Object>, Object> entry : contexts.entrySet()) {
                     entry.getKey().push(entry.getValue());
+                    pushed.put(entry.getKey(), entry.getValue());
                 }
                 task.run();
             } finally {
-                reset(contexts);
+                reset(pushed.reversed());
             }
         };
     }
 
     private static <V> Callable<V> callable(final Map<ThreadContext<Object>, Object> contexts, final Callable<V> task) {
         return () -> {
+            final SequencedMap<ThreadContext<Object>, Object> pushed = new LinkedHashMap<>();
             try {
                 for (Map.Entry<ThreadContext<Object>, Object> entry : contexts.entrySet()) {
                     entry.getKey().push(entry.getValue());
+                    pushed.put(entry.getKey(), entry.getValue());
                 }
                 return task.call();
             } finally {
-                reset(contexts);
+                reset(pushed.reversed());
             }
         };
     }

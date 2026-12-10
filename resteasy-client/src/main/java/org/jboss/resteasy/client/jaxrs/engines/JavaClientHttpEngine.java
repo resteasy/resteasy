@@ -26,6 +26,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Flow;
 import java.util.concurrent.Future;
@@ -230,21 +231,21 @@ class JavaClientHttpEngine implements ClientHttpEngine, AsyncClientHttpEngine {
             final CompletableFuture<HttpResponse<InputStream>> sendFuture = httpClient(prepared.request().uri())
                     .sendAsync(prepared.request(), HttpResponse.BodyHandlers.ofInputStream());
             final CompletableFuture<T> result = new CompletableFuture<>();
-            // The response filters and readers run on another thread. Capture the thread contexts of the calling thread,
-            // so contextual data is available while the response is processed.
-            final Callable<T> extraction = ContextualExecutors
-                    .callable(() -> extractor.extractResult(createResponse(request, sendFuture.join())));
-            // The HttpClient uses its own executor for I/O. The response is processed on the client executor, so user
-            // code, such as filters, readers and callbacks, does not run on, or block, the I/O threads of the HttpClient.
-            final ExecutorService executor = executorService == null ? configuration.executorService().orElse(null)
-                    : executorService;
+            final Callable<T> extraction = () -> extractor.extractResult(createResponse(request, sendFuture.join()));
+            // The response is processed on the client executor, so user code, such as filters, readers and callbacks, does
+            // not run on, or block, the I/O threads of the HttpClient. Without an executor, it runs on the thread which
+            // completes the send, an I/O thread of the HttpClient. That thread does not have the contexts of the calling
+            // thread, so they are captured here. An executor which already captured them, such as the one ClientInvocation
+            // passes, is used as is.
+            final Executor delegate = executorService != null ? executorService
+                    : configuration.executorService().orElse(null);
+            final ExecutorService executor = ContextualExecutors.snapshot(delegate == null ? Runnable::run : delegate,
+                    request.getClientConfiguration().getThreadContexts());
             sendFuture.whenComplete((response, error) -> {
                 // The request, including all redirects, has completed, so the entity is no longer needed
                 current.cleanup();
                 if (error != null) {
                     result.completeExceptionally(toProcessingException(error));
-                } else if (executor == null) {
-                    process(response, extraction, result);
                 } else {
                     try {
                         executor.execute(() -> process(response, extraction, result));

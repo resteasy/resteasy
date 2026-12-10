@@ -457,6 +457,11 @@ request filters before the request is sent. When the response arrives, a second 
 result of an asynchronous request. For example, with a single-thread executor, a task calls `Future.get()` on a request
 that is on the network and takes the only thread. Then the response arrives, its task waits for that thread, and the
 request never completes.
++
+Both tasks see the context of the thread that sends the asynchronous request. The client captures each `ThreadContext`
+once, on that thread. Then each task pushes the captured context before it runs, and resets it when it ends. The second
+task starts only after the first task has reset the context. So for each asynchronous request, a `ThreadContext` sees
+one `capture()` and two pairs of `push()` and `reset()`.
 * Connection pooling and keep-alive. Each `Client` has its own connection pool. The engine does not limit the number of
 open connections. Over HTTP/1.1, each request in flight uses its own connection, so 100 asynchronous requests to one
 host open up to 100 connections. To limit them, limit the requests your application sends at the same time, or use
