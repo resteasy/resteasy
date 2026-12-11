@@ -1,20 +1,82 @@
 package org.jboss.resteasy.test.client;
 
+import java.io.IOException;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import jakarta.ws.rs.client.ClientBuilder;
+import jakarta.ws.rs.core.Response;
 
 import org.apache.http.HttpHost;
 import org.jboss.resteasy.client.jaxrs.ResteasyClient;
 import org.jboss.resteasy.client.jaxrs.ResteasyClientBuilder;
+import org.jboss.resteasy.client.jaxrs.ResteasyWebTarget;
 import org.jboss.resteasy.client.jaxrs.engines.ApacheHttpClient43Engine;
+import org.jboss.resteasy.test.common.RequestTarget;
+import org.jboss.resteasy.test.common.RequiresHttpServer;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 /**
  * @tpSubChapter Resteasy-client
  * @tpChapter HTTP proxy setup
  * @tpSince RESTEasy 3.8.0
  */
+@Isolated
+@RequiresHttpServer
 public class HttpProxyTest {
+
+    @Test
+    public void testSystemProxySelectorOptIn(@RequestTarget final ResteasyWebTarget target) {
+        final URI uri = target.getUri();
+        final AtomicBoolean selected = new AtomicBoolean();
+        final ProxySelector original = ProxySelector.getDefault();
+        ProxySelector.setDefault(new ProxySelector() {
+            @Override
+            public List<Proxy> select(final URI requestUri) {
+                // The JDK can also query the selector for socket:// URIs when connecting.
+                if (uri.getScheme().equals(requestUri.getScheme()) && uri.getHost().equals(requestUri.getHost())
+                        && uri.getPort() == requestUri.getPort()) {
+                    selected.set(true);
+                }
+                return List.of(Proxy.NO_PROXY);
+            }
+
+            @Override
+            public void connectFailed(final URI uri, final SocketAddress address, final IOException exception) {
+            }
+        });
+        try {
+            final ResteasyClientBuilder builder = (ResteasyClientBuilder) ClientBuilder.newBuilder();
+            assertSelectorUsage(builder, uri, selected, false);
+            builder.property(ResteasyClientBuilder.PROPERTY_USE_SYSTEM_PROPERTIES, true);
+            assertSelectorUsage(builder, uri, selected, true);
+            builder.property(ResteasyClientBuilder.PROPERTY_USE_SYSTEM_PROPERTIES, "TrUe");
+            assertSelectorUsage(builder, uri, selected, true);
+            builder.property(ResteasyClientBuilder.PROPERTY_USE_SYSTEM_PROPERTIES, false);
+            assertSelectorUsage(builder, uri, selected, false);
+            builder.property(ResteasyClientBuilder.PROPERTY_USE_SYSTEM_PROPERTIES, true);
+            assertSelectorUsage(builder, uri, selected, true);
+            builder.property(ResteasyClientBuilder.PROPERTY_USE_SYSTEM_PROPERTIES, null);
+            assertSelectorUsage(builder, uri, selected, false);
+        } finally {
+            ProxySelector.setDefault(original);
+        }
+    }
+
+    private static void assertSelectorUsage(final ResteasyClientBuilder builder, final URI target,
+            final AtomicBoolean selected, final boolean expected) {
+        selected.set(false);
+        try (ResteasyClient client = builder.build(); Response response = client.target(target).request().get()) {
+            Assertions.assertEquals(200, response.getStatus());
+            Assertions.assertEquals(expected, selected.get(), "JVM proxy selector usage");
+        }
+    }
 
     @Test
     public void testHttpProxyHostSetup() {

@@ -53,6 +53,13 @@ public abstract class ResteasyClientBuilder extends ClientBuilder {
     public static final String PROPERTY_FOLLOW_REDIRECTS = "dev.resteasy.client.follow.redirects";
 
     /**
+     * Enables JVM system properties for components defaulted by the built-in Apache HTTP client engine.
+     * Accepts a boolean or its string representation and defaults to false. An explicit RESTEasy proxy
+     * takes precedence over JVM proxy selection.
+     */
+    public static final String PROPERTY_USE_SYSTEM_PROPERTIES = "dev.resteasy.client.use.system.properties";
+
+    /**
      * Changing the providerFactory will wipe clean any registered components or properties.
      *
      * @param providerFactory provider factory
