@@ -157,14 +157,14 @@ class JavaClientHttpEngine implements ClientHttpEngine, AsyncClientHttpEngine {
             return createResponse(clientInvocation, response);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw LogMessages.LOGGER.unableToInvokeRequest(e, e.getLocalizedMessage());
+            throw LogMessages.LOGGER.unableToInvokeRequest(e, e.toString());
         } catch (Exception e) {
             LogMessages.LOGGER.clientSendProcessingFailure(e);
             if (e instanceof ProcessingException) {
                 throw ((ProcessingException) e);
             }
             final Throwable cause = readTimeoutCause(e);
-            throw LogMessages.LOGGER.unableToInvokeRequest(cause, cause.getLocalizedMessage());
+            throw LogMessages.LOGGER.unableToInvokeRequest(cause, cause.toString());
         }
     }
 
@@ -265,7 +265,7 @@ class JavaClientHttpEngine implements ClientHttpEngine, AsyncClientHttpEngine {
             if (t instanceof ProcessingException) {
                 return CompletableFuture.failedFuture(t);
             }
-            return CompletableFuture.failedFuture(LogMessages.LOGGER.unableToInvokeRequest(t, t.getLocalizedMessage()));
+            return CompletableFuture.failedFuture(LogMessages.LOGGER.unableToInvokeRequest(t, t.toString()));
         }
     }
 
@@ -499,7 +499,7 @@ class JavaClientHttpEngine implements ClientHttpEngine, AsyncClientHttpEngine {
             cause = cause.getCause();
         }
         cause = readTimeoutCause(cause);
-        return LogMessages.LOGGER.unableToInvokeRequest(cause, cause.getLocalizedMessage());
+        return LogMessages.LOGGER.unableToInvokeRequest(cause, cause.toString());
     }
 
     private static void closeBody(final HttpResponse<InputStream> response) {
