@@ -277,8 +277,12 @@ public class ApacheHttpAsyncClient4Engine implements AsyncClientHttpEngine, Clos
             }
             future = new ResultFuture<T>(httpFuture);
             future.copyHttpFutureResult();
-            if (!future.isDone() && hasResult) { // response(-headers) is available, but not yet the full response-stream. Return immediately the result
-                future.completed(getResult());
+            if (!future.isDone()) {
+                if (hasResult) { // response(-headers) is available, but not yet the full response-stream. Return immediately the result
+                    future.completed(getResult());
+                } else if (exception != null) { // the extractor failed, but the response-stream is kept for the caller
+                    future.failed(exception);
+                }
             }
             return future;
         }
@@ -291,6 +295,7 @@ public class ApacheHttpAsyncClient4Engine implements AsyncClientHttpEngine, Clos
             Exception exception = null;
 
             boolean success = false;
+            boolean keepStream = false;
             try {
                 clientResponse = new ConnectionResponse(configuration, properties);
                 copyResponse(httpResponse, clientResponse);
@@ -308,6 +313,13 @@ public class ApacheHttpAsyncClient4Engine implements AsyncClientHttpEngine, Clos
                 success = true;
             } catch (Exception e) {
                 exception = clientException(e, clientResponse);
+                // The body is not released for a ResponseProcessingException without a response, because the code
+                // which threw it holds the response and may read it after the invocation fails
+                if (sharedStream != null && e instanceof ResponseProcessingException
+                        && ((ResponseProcessingException) e).getResponse() == null) {
+                    sharedStream.setException(null);
+                    keepStream = true;
+                }
             } finally {
                 if (success) {
                     this.sharedStream = sharedStream;
@@ -315,6 +327,13 @@ public class ApacheHttpAsyncClient4Engine implements AsyncClientHttpEngine, Clos
                     this.hasResult = true;
                     if (future != null)
                         future.completed(result);
+                } else if (keepStream) {
+                    // The content keeps flowing into the stream and the resources are released once the response
+                    // completes, fails or is cancelled
+                    this.sharedStream = sharedStream;
+                    this.exception = exception;
+                    if (future != null)
+                        future.failed(exception);
                 } else {
                     this.exception = exception;
                     completed = true;
