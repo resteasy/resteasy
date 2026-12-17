@@ -437,6 +437,22 @@ RESTEasy ships with multiple implementations of this interface.
 
 The default implementation is `ApacheHttpClient43Engine`, which uses version 4.3 of the `HttpClient` from the Apache `HttpComponents` project. 
 
+To opt a client into Apache HttpClient's use of JVM system properties, set the builder property
+`dev.resteasy.client.use.system.properties` to `true`. The built-in Apache engine defaults this option to `false`.
+
+[source,java]
+----
+Client client = ClientBuilder.newBuilder()
+        .property(ResteasyClientBuilder.PROPERTY_USE_SYSTEM_PROPERTIES, true)
+        .build();
+----
+
+Configure the JVM with properties such as `http.proxyHost`, `http.proxyPort`, `https.proxyHost`,
+and `https.proxyPort`. The JVM uses `http.nonProxyHosts` as the bypass list for both HTTP and HTTPS.
+An explicit RESTEasy proxy takes precedence over JVM proxy selection, including the bypass list.
+Apache applies system properties to components it configures by default. RESTEasy-supplied TLS
+and connection-manager settings continue to govern those components.
+
 `ApacheHttpAsyncClient4Engine`, instead, is built on top of _HttpAsyncClient_ (still from the Apache _HttpComponents_ project) with internally dispatches requests using a non-blocking IO model. 
 
 `JettyClientEngine` is built on top of _Eclipse Jetty_ HTTP engine, which is possibly an interesting option for those already running on the Jetty server.
