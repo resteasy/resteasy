@@ -1,5 +1,6 @@
 package org.jboss.resteasy.core;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.concurrent.CompletableFuture;
@@ -144,12 +145,32 @@ public class MethodInjectorImpl implements MethodInjector {
         });
     }
 
+    /**
+     * Creates a plain, container-unmanaged instance of the resource class. This is only used when a resource method is
+     * declared on the bean class, but is not exposed through any interface implemented by the proxy. An example is a
+     * method on a {@code @Stateless @Local(Iface.class)} EJB that is not declared on {@code Iface}. Such a method is
+     * not an EJB business method and the proxy cannot be used to invoke it. The method is invoked without any container
+     * services such as transactions, security or resource injection.
+     */
+    private Object createPlainInstance() {
+        final Class<?> beanClass = method.getResourceClass().getClazz();
+        try {
+            final Constructor<?> ctor = beanClass.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            return ctor.newInstance();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            throw new InternalServerErrorException(
+                    "Unable to create a plain instance of " + beanClass.getName() + " to invoke " + method, e);
+        }
+    }
+
     private Object invoke(HttpRequest request, HttpResponse httpResponse, Object resource, Object[] args) {
         GeneralValidator validator = GeneralValidator.class.cast(request.getAttribute(GeneralValidator.class.getName()));
         if (validator != null) {
             validator.validateAllParameters(request, resource, method.getMethod(), args);
         }
 
+        Object target = resource;
         Method invokedMethod = method.getMethod();
         if (!invokedMethod.getDeclaringClass().isAssignableFrom(resource.getClass())) {
             // invokedMethod is for when the target object might be a proxy and
@@ -162,11 +183,16 @@ public class MethodInjectorImpl implements MethodInjector {
             // }
             //
             invokedMethod = interfaceBasedMethod;
+            // The method is still not invokable on the proxy. It is only declared on the bean class and not on any
+            // interface, e.g. a @Local EJB method that is not on the @Local interface. Invoke it on a plain instance.
+            if (!invokedMethod.getDeclaringClass().isAssignableFrom(resource.getClass())) {
+                target = createPlainInstance();
+            }
         }
 
         Object result = null;
         try {
-            result = invokedMethod.invoke(resource, args);
+            result = invokedMethod.invoke(target, args);
         } catch (IllegalAccessException e) {
             throw new InternalServerErrorException(Messages.MESSAGES.notAllowedToReflectOnMethod(method.toString()), e);
         } catch (InvocationTargetException e) {
