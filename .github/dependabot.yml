@@ -29,6 +29,11 @@ updates:
           - "jakarta.json*"
           - "org.eclipse.parsson*"
           - "org.eclipse.yasson*"
+      xml-binding-dependencies:
+        patterns:
+          - "org.glassfish.jaxb*"
+          - "com.sun.istack*"
+          - "com.sun.xml*"
     ignore:
       # --- Core Jakarta & EE Specs (Locked for patch releases) ---
       - dependency-name: "jakarta.*:*"
@@ -99,6 +104,11 @@ updates:
           - "jakarta.json*"
           - "org.eclipse.parsson*"
           - "org.eclipse.yasson*"
+      xml-binding-dependencies:
+        patterns:
+          - "org.glassfish.jaxb*"
+          - "com.sun.istack*"
+          - "com.sun.xml*"
     ignore:
       # --- Core Jakarta & EE Specs (Locked for patch releases) ---
       - dependency-name: "jakarta.*:*"
@@ -176,6 +186,14 @@ updates:
           - "jakarta.json*"
           - "org.eclipse.parsson*"
           - "org.eclipse.yasson*"
+        update-types:
+          - "minor"
+          - "patch"
+      xml-binding-dependencies:
+        patterns:
+          - "org.glassfish.jaxb*"
+          - "com.sun.istack*"
+          - "com.sun.xml*"
         update-types:
           - "minor"
           - "patch"
