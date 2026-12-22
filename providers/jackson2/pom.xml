@@ -53,16 +53,6 @@
             <groupId>com.fasterxml.jackson.module</groupId>
             <artifactId>jackson-module-jakarta-xmlbind-annotations</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.github.java-json-tools</groupId>
-            <artifactId>json-patch</artifactId>
-            <exclusions>
-                <exclusion>
-		          <groupId>com.google.code.findbugs</groupId>
-		          <artifactId>jsr305</artifactId>
-		        </exclusion>
-            </exclusions>
-        </dependency>
 
         <dependency>
             <groupId>org.jboss.logging</groupId>
@@ -78,6 +68,13 @@
         <dependency>
             <groupId>org.jboss.resteasy</groupId>
             <artifactId>resteasy-tracing-api</artifactId>
+        </dependency>
+
+        <!-- Test dependencies -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>
