@@ -1,5 +1,6 @@
 package org.jboss.resteasy.test.client;
 
+import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import jakarta.ws.rs.client.Client;
@@ -7,6 +8,7 @@ import jakarta.ws.rs.client.ClientBuilder;
 
 import org.jboss.arquillian.container.test.api.Deployment;
 import org.jboss.arquillian.junit5.ArquillianExtension;
+import org.jboss.logging.Logger;
 import org.jboss.resteasy.client.jaxrs.ResteasyClient;
 import org.jboss.resteasy.client.jaxrs.ResteasyWebTarget;
 import org.jboss.resteasy.client.jaxrs.cache.BrowserCache;
@@ -22,6 +24,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
 
 /**
  * @tpSubChapter Resteasy-client
@@ -31,8 +35,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
  */
 @ExtendWith(ArquillianExtension.class)
 public class ClientCacheTest {
+    private static final Logger LOGGER = Logger.getLogger(ClientCacheTest.class);
 
     public static AtomicInteger count = new AtomicInteger(0);
+
+    // Temporary: prints the full cause chain of the intermittent WELD-001333 failure to server.log, as Arquillian drops it
+    @RegisterExtension
+    static final TestExecutionExceptionHandler DUMP = (context, t) -> {
+        LOGGER.errorf(t, "Test %s#%s has failed", context.getTestClass().map(Class::getName).orElse("<Unknown>"), context.getTestMethod().map(Method::getName).orElse("<Unknown>"));
+        throw t;
+    };
 
     @BeforeEach
     public void setUp() throws Exception {
