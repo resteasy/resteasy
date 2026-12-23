@@ -14,7 +14,6 @@ module org.jboss.resteasy.plugins.providers.jackson {
     requires com.fasterxml.jackson.databind;
     requires com.fasterxml.jackson.jakarta.rs.base;
     requires com.fasterxml.jackson.jakarta.rs.json;
-    requires json.patch;
     requires org.jboss.logging;
     requires static org.jboss.logging.annotations;
     requires static com.fasterxml.jackson.datatype.jdk8;
