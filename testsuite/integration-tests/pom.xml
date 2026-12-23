@@ -88,7 +88,7 @@
                                             <name>domain</name>
                                         </excluded-packages>
                                     </feature-pack>
-                                    <!-- Until WildFly 43.0.0.Beta1 is out, we need to use the RESTEasy Feature Pack -->
+                                    <!-- Use the RESTEasy Feature Pack for testing -->
                                     <feature-pack>
                                         <groupId>org.jboss.resteasy</groupId>
                                         <artifactId>galleon-preview-feature-pack</artifactId>
@@ -144,6 +144,30 @@
                                     <goal>provision</goal>
                                 </goals>
                                 <configuration>
+                                    <!-- Override the feature packs to ensure the RESTEasy feature pack is not used. -->
+                                    <feature-packs>
+                                        <feature-pack>
+                                            <groupId>${server.test.feature.pack.groupId}</groupId>
+                                            <artifactId>${server.test.feature.pack.artifactId}</artifactId>
+                                            <version>${server.version}</version>
+                                            <inherit-configs>false</inherit-configs>
+                                            <included-configs>
+                                                <config>
+                                                    <model>standalone</model>
+                                                    <name>standalone-full.xml</name>
+                                                </config>
+                                                <config>
+                                                    <model>standalone</model>
+                                                    <name>standalone.xml</name>
+                                                </config>
+                                            </included-configs>
+                                            <excluded-packages>
+                                                <name>docs.schema</name>
+                                                <name>appclient</name>
+                                                <name>domain</name>
+                                            </excluded-packages>
+                                        </feature-pack>
+                                    </feature-packs>
                                     <channels>
                                         <!-- Always use the latest version of the WildFly channel -->
                                         <channel>
@@ -517,12 +541,6 @@
         <dependency>
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>
-            <scope>test</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>com.google.guava</groupId>
-            <artifactId>guava</artifactId>
             <scope>test</scope>
         </dependency>
 

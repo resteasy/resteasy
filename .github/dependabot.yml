@@ -17,13 +17,6 @@ updates:
     schedule:
       interval: "daily"
     groups:
-      fasterxml-dependencies:
-        patterns:
-          - "com.fasterxml*"
-          - "com.github.java-json-tools*"
-      guava-dependencies:
-        patterns:
-          - "com.google.guava*"
       jakarta-json-dependencies:
         patterns:
           - "jakarta.json*"
@@ -44,8 +37,6 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
       # --- Core Server & Frameworks (Locked for patch releases) ---
-      - dependency-name: "com.google.guava:guava"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.fasterxml.jackson:jackson-bom"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "org.eclipse.jetty*:*"
@@ -92,13 +83,6 @@ updates:
     schedule:
       interval: "daily"
     groups:
-      fasterxml-dependencies:
-        patterns:
-          - "com.fasterxml*"
-          - "com.github.java-json-tools*"
-      guava-dependencies:
-        patterns:
-          - "com.google.guava*"
       jakarta-json-dependencies:
         patterns:
           - "jakarta.json*"
@@ -119,8 +103,6 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
       # --- Core Server & Frameworks (Locked for patch releases) ---
-      - dependency-name: "com.google.guava:guava"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.fasterxml.jackson:jackson-bom"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "org.eclipse.jetty*:*"
@@ -168,19 +150,6 @@ updates:
     schedule:
       interval: "daily"
     groups:
-      fasterxml-dependencies:
-        patterns:
-          - "com.fasterxml*"
-          - "com.github.java-json-tools*"
-        update-types:
-          - "minor"
-          - "patch"
-      guava-dependencies:
-        patterns:
-          - "com.google.guava*"
-        update-types:
-          - "minor"
-          - "patch"
       jakarta-json-dependencies:
         patterns:
           - "jakarta.json*"
@@ -207,8 +176,6 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
       # --- Core Server & Frameworks (Locked for patch releases) ---
-      - dependency-name: "com.google.guava:guava"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.fasterxml.jackson:jackson-bom"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "net.revelc.code*"
