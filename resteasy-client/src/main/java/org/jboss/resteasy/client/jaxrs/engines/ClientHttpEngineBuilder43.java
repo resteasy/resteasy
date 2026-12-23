@@ -230,6 +230,11 @@ public class ClientHttpEngineBuilder43 implements ClientHttpEngineBuilder {
         if (that.isDisableAutomaticRetries()) {
             httpClientBuilder.disableAutomaticRetries();
         }
+        final Object useSystemProperties = that.getConfiguration()
+                .getProperty(ResteasyClientBuilder.PROPERTY_USE_SYSTEM_PROPERTIES);
+        if (Boolean.parseBoolean(String.valueOf(useSystemProperties))) {
+            httpClientBuilder.useSystemProperties();
+        }
         httpClient = httpClientBuilder.build();
 
         ApacheHttpClient43Engine engine = new ApacheHttpClient43Engine(httpClient, true);
