@@ -11,17 +11,15 @@ import jakarta.ws.rs.ext.Provider;
 
 import org.jboss.resteasy.core.ResteasyContext;
 import org.jboss.resteasy.plugins.providers.AbstractPatchMethodFilter;
+import org.jboss.resteasy.plugins.providers.jackson._private.JacksonLogger;
 import org.jboss.resteasy.spi.Failure;
 import org.jboss.resteasy.spi.HttpRequest;
-import org.jboss.resteasy.spi.HttpResponseCodes;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
 import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
-import com.github.fge.jsonpatch.JsonPatch;
-import com.github.fge.jsonpatch.JsonPatchException;
-import com.github.fge.jsonpatch.mergepatch.JsonMergePatch;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 
 /*
  * @author <a href="mailto:ema@redhat.com">Jim Ma</a>
@@ -48,19 +46,19 @@ public class PatchMethodFilter extends AbstractPatchMethodFilter {
 
         JsonNode result = null;
         ByteArrayOutputStream targetOutputStream = new ByteArrayOutputStream();
-        try {
-            if (MediaType.APPLICATION_JSON_PATCH_JSON_TYPE.isCompatible(requestContext.getMediaType())) {
-                JsonPatch patch = JsonPatch.fromJson(mapper.readValue(request.getInputStream(), JsonNode.class));
-                result = patch.apply(targetJson);
-            } else {
-                final JsonMergePatch mergePatch = JsonMergePatch
-                        .fromJson(mapper.readValue(request.getInputStream(), JsonNode.class));
-                result = mergePatch.apply(targetJson);
+        if (MediaType.APPLICATION_JSON_PATCH_JSON_TYPE.isCompatible(requestContext.getMediaType())) {
+            // A JSON null is read as a Java null
+            final ArrayNode operations = mapper.readValue(request.getInputStream(), ArrayNode.class);
+            if (operations == null) {
+                throw JacksonLogger.LOGGER.patchNotArray();
             }
-            mapper.writeValue(targetOutputStream, result);
-        } catch (JsonPatchException e) {
-            throw new Failure(e, HttpResponseCodes.SC_CONFLICT);
+            result = new JacksonJsonPatch(operations).apply(targetJson);
+        } else {
+            final JacksonJsonMergePatch mergePatch = new JacksonJsonMergePatch(
+                    mapper.readValue(request.getInputStream(), JsonNode.class));
+            result = mergePatch.apply(targetJson);
         }
+        mapper.writeValue(targetOutputStream, result);
         return targetOutputStream.toByteArray();
     }
 
