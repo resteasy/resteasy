@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.regex.Pattern;
 
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.Produces;
@@ -35,6 +36,7 @@ import org.jboss.resteasy.util.MediaTypeHelper;
 @Produces({ "text/event-stream", "application/x-stream-general" })
 @Consumes({ "text/event-stream", "application/x-stream-general" })
 public class SseEventProvider implements AsyncMessageBodyWriter<OutboundSseEvent>, MessageBodyReader<SseEventInputImpl> {
+    private static final Pattern LINE_BREAKS = Pattern.compile("\\r\\n|\\r|\\n");
     public static final MediaType GENERAL_STREAM_TYPE = new MediaType("application", "x-stream-general");
 
     @Context
@@ -68,7 +70,7 @@ public class SseEventProvider implements AsyncMessageBodyWriter<OutboundSseEvent
         Charset charset = StandardCharsets.UTF_8;
         boolean escape = event instanceof OutboundSseEventImpl ? ((OutboundSseEventImpl) event).isEscape() : false;
         if (event.getComment() != null) {
-            for (final String comment : event.getComment().split("\n")) {
+            for (final String comment : splitLines(event.getComment())) {
                 entityStream.write(SseConstants.COMMENT_LEAD);
                 entityStream.write(comment.getBytes(charset));
                 entityStream.write(SseConstants.EOL);
@@ -78,12 +80,12 @@ public class SseEventProvider implements AsyncMessageBodyWriter<OutboundSseEvent
         if (event.getType() != null) {
             if (event.getName() != null) {
                 entityStream.write(SseConstants.NAME_LEAD);
-                entityStream.write(event.getName().getBytes(charset));
+                entityStream.write(firstLine(event.getName()).getBytes(charset));
                 entityStream.write(SseConstants.EOL);
             }
             if (event.getId() != null) {
                 entityStream.write(SseConstants.ID_LEAD);
-                entityStream.write(event.getId().getBytes(charset));
+                entityStream.write(firstLine(event.getId()).getBytes(charset));
                 entityStream.write(SseConstants.EOL);
             }
             if (event.getReconnectDelay() > -1) {
@@ -194,7 +196,7 @@ public class SseEventProvider implements AsyncMessageBodyWriter<OutboundSseEvent
         boolean escape = event instanceof OutboundSseEventImpl ? ((OutboundSseEventImpl) event).isEscape() : false;
         CompletionStage<Void> ret = CompletableFuture.completedFuture(null);
         if (event.getComment() != null) {
-            for (final String comment : event.getComment().split("\n")) {
+            for (final String comment : splitLines(event.getComment())) {
                 ret = ret.thenCompose(v -> entityStream.asyncWrite(SseConstants.COMMENT_LEAD));
                 ret = ret.thenCompose(v -> entityStream.asyncWrite(comment.getBytes(charset)));
                 ret = ret.thenCompose(v -> entityStream.asyncWrite(SseConstants.EOL));
@@ -204,12 +206,12 @@ public class SseEventProvider implements AsyncMessageBodyWriter<OutboundSseEvent
         if (event.getType() != null) {
             if (event.getName() != null) {
                 ret = ret.thenCompose(v -> entityStream.asyncWrite(SseConstants.NAME_LEAD));
-                ret = ret.thenCompose(v -> entityStream.asyncWrite(event.getName().getBytes(charset)));
+                ret = ret.thenCompose(v -> entityStream.asyncWrite(firstLine(event.getName()).getBytes(charset)));
                 ret = ret.thenCompose(v -> entityStream.asyncWrite(SseConstants.EOL));
             }
             if (event.getId() != null) {
                 ret = ret.thenCompose(v -> entityStream.asyncWrite(SseConstants.ID_LEAD));
-                ret = ret.thenCompose(v -> entityStream.asyncWrite(event.getId().getBytes(charset)));
+                ret = ret.thenCompose(v -> entityStream.asyncWrite(firstLine(event.getId()).getBytes(charset)));
                 ret = ret.thenCompose(v -> entityStream.asyncWrite(SseConstants.EOL));
             }
             if (event.getReconnectDelay() > -1) {
@@ -312,4 +314,33 @@ public class SseEventProvider implements AsyncMessageBodyWriter<OutboundSseEvent
         return ret = ret.thenCompose(v -> entityStream.asyncWrite(SseConstants.EOL));
     }
 
+    /**
+     * Splits a comment into its lines. A line ends with a CRLF, a LF or a CR, as for the parser of an event stream.
+     *
+     * @param value the comment
+     *
+     * @return the lines of the comment
+     */
+    private static String[] splitLines(final String value) {
+        // A comment usually has no carriage return: String.split does not use a regular expression for a single character.
+        return value.indexOf('\r') == -1 ? value.split("\n") : LINE_BREAKS.split(value);
+    }
+
+    /**
+     * Returns the value up to its first line break. The name and the id of an event are single line fields, anything
+     * after a line break would be read as another field or another event.
+     *
+     * @param value the value of the field
+     *
+     * @return the first line of the value
+     */
+    private static String firstLine(final String value) {
+        for (int i = 0; i < value.length(); i++) {
+            final char c = value.charAt(i);
+            if (c == '\n' || c == '\r') {
+                return value.substring(0, i);
+            }
+        }
+        return value;
+    }
 }
