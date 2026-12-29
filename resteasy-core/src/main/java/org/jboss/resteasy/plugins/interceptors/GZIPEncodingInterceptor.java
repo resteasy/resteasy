@@ -2,7 +2,7 @@ package org.jboss.resteasy.plugins.interceptors;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 import java.util.zip.GZIPOutputStream;
@@ -79,17 +79,6 @@ public class GZIPEncodingInterceptor implements AsyncWriterInterceptor {
                 gzip.finish();
             }
         }
-
-        CompletionStage<Void> asyncFinish() {
-            try {
-                finish();
-            } catch (IOException e) {
-                CompletableFuture<Void> ret = new CompletableFuture<>();
-                ret.completeExceptionally(e);
-                return ret;
-            }
-            return CompletableFuture.completedFuture(null);
-        }
     }
 
     @Override
@@ -100,10 +89,17 @@ public class GZIPEncodingInterceptor implements AsyncWriterInterceptor {
             removeContentLengthHeader(context.getHeaders());
             CommittedGZIPOutputStream gzipOutputStream = replaceOutputStream(new BlockingAsyncOutputStream(old),
                     context::setOutputStream);
-            try {
+
+            var streamFinisher = new AutoCloseable() {
+                @Override
+                public void close() throws IOException {
+                    gzipOutputStream.finish();
+                }
+            };
+
+            try (var ignored = streamFinisher) {
                 context.proceed();
             } finally {
-                gzipOutputStream.finish();
                 context.setOutputStream(old);
             }
         } else {
@@ -118,10 +114,19 @@ public class GZIPEncodingInterceptor implements AsyncWriterInterceptor {
             AsyncOutputStream old = context.getAsyncOutputStream();
             removeContentLengthHeader(context.getHeaders());
             CommittedGZIPOutputStream gzipOutputStream = replaceOutputStream(old, context::setAsyncOutputStream);
-            return context.asyncProceed()
-                    .handle((v, e) -> gzipOutputStream.asyncFinish()
-                            .thenAccept(f -> context.setAsyncOutputStream(old)))
-                    .thenCompose(x -> x);
+            return context
+                    .asyncProceed()
+                    .whenComplete((v, failure) -> {
+                        try {
+                            gzipOutputStream.finish();
+                        } catch (IOException e) {
+                            throw new CompletionException(e);
+
+                        } finally {
+                            context.setAsyncOutputStream(old);
+                        }
+                    });
+
         } else {
             return context.asyncProceed();
         }
